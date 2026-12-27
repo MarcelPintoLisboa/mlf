@@ -1,13 +1,45 @@
 import { useState } from 'react';
-import { ok, supabase, type Camera, type Configuracao, type Usuario, type Reserva } from '../supabase';
+import { useSearchParams } from 'react-router-dom';
+import { ok, supabase, type Camera, type Configuracao, type Permissao, type Usuario, type Reserva } from '../supabase';
 import { useSessao } from '../sessao';
-import { Aviso, Campo, Estado, Selo, Titulo, campos, formatarData, hojeIso, useAcao, useDados, vinculos } from '../ui';
+import { CamposCadastro } from './Cadastro';
+import { Aviso, Campo, Estado, Selo, Titulo, campos, formatarData, hojeIso, useAcao, useDados, niveis, vinculos } from '../ui';
 
 const carregarMoradores = async () =>
   await ok(supabase.from('mlf_usuarios').select('*').order('nome')) as Usuario[];
 
-function Moradores() {
-  const eu = useSessao().usuario!;
+/** Cadastra (sem `valor`) ou edita um usuário. */
+function FormUsuario({ valor, podeNomear, aoSalvar, aoCancelar }: {
+  valor?: Usuario; podeNomear?: boolean; aoSalvar: (nome: string, senha?: string) => void; aoCancelar?: () => void;
+}) {
+  const { ocupado, erro, executar } = useAcao();
+  return (
+    <form className="edicao" onSubmit={async (e) => {
+      const form = e.currentTarget;
+      const c = campos(e);
+      const dados = { p_nome: c.nome, p_telefone: c.telefone, p_apartamento: c.apartamento, p_vinculo: c.vinculo, p_email: c.email };
+      let senha: string | undefined;
+      if (await executar(async () => {
+        if (valor) await ok(supabase.rpc('mlf_editar_usuario', { p_id: valor.id, ...dados }));
+        else senha = await ok(supabase.rpc('mlf_criar_usuario', { ...dados, p_papel: c.papel ?? 'morador' })) as string;
+      })) { if (!valor) form.reset(); aoSalvar(c.nome, senha); }
+    }}>
+      <CamposCadastro valor={valor} />
+      <Campo rotulo="E-mail de acesso"><input name="email" type="email" autoComplete="off" maxLength={200} defaultValue={valor?.email} required /></Campo>
+      {podeNomear && <Campo rotulo="Tipo de acesso"><select name="papel"><option value="morador">Morador</option><option value="admin">Administrador</option></select></Campo>}
+      <Aviso>{erro}</Aviso>
+      <div className="acoes">
+        <button disabled={ocupado}>{valor ? 'Salvar dados' : 'Cadastrar e gerar senha'}</button>
+        {aoCancelar && <button type="button" className="texto" onClick={aoCancelar}>Cancelar</button>}
+      </div>
+    </form>
+  );
+}
+
+function Moradores({ pedidos = false }: { pedidos?: boolean }) {
+  const sessao = useSessao();
+  const eu = sessao.usuario!;
+  const [editando, setEditando] = useState('');
   const [provisoria, setProvisoria] = useState<{ nome: string; senha: string }>();
   const { dados, erro, recarregar } = useDados(carregarMoradores);
   const [busca, setBusca] = useState('');
@@ -18,7 +50,11 @@ function Moradores() {
     const n = { ...m, ...mudanca };
     if (await executar(() => ok(supabase.rpc('mlf_atualizar_usuario', {
       p_id: m.id, p_status: n.status, p_papel: n.papel, p_apartamento: n.apartamento,
-    })))) recarregar();
+    })))) { recarregar(); sessao.contarPedidos(); }
+  };
+  const mudarNivel = async (m: Usuario, nivel: string) => {
+    if (nivel === 'admin' && !confirm(`Dar acesso de administração a ${m.nome}?`)) return;
+    if (await executar(() => ok(supabase.rpc('mlf_definir_nivel', { p_id: m.id, p_nivel: nivel })))) recarregar();
   };
   const novaSenha = async (m: Usuario) => {
     if (!confirm(`Gerar uma senha provisória para ${m.nome}? A senha atual deixa de funcionar.`)) return;
@@ -30,32 +66,38 @@ function Moradores() {
   };
   const termo = busca.trim().toLowerCase();
   const lista = dados
-    .filter((m) => `${m.nome} ${m.apartamento} ${m.email}`.toLowerCase().includes(termo))
-    .sort((a, b) => Number(b.status === 'pendente') - Number(a.status === 'pendente'));
+    .filter((m) => (m.status === 'pendente') === pedidos)
+    .filter((m) => `${m.nome} ${m.apartamento} ${m.email}`.toLowerCase().includes(termo));
 
   return <>
-    <Campo rotulo="Buscar por nome, apartamento ou e-mail"><input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} /></Campo>
+    {!pedidos && <details className="cartao">
+      <summary>Cadastrar usuário</summary>
+      <p>A pessoa já entra aprovada. O sistema gera uma senha provisória para você passar a ela.</p>
+      <FormUsuario podeNomear={eu.papel === 'geral'} aoSalvar={(nome, senha) => { setProvisoria({ nome, senha: senha! }); recarregar(); }} />
+    </details>}
+    {!pedidos && <Campo rotulo="Buscar por nome, apartamento ou e-mail"><input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} /></Campo>}
     <Aviso>{falha}</Aviso>
     {provisoria && <Aviso tipo="ok">Senha provisória de {provisoria.nome}: <strong className="codigo">{provisoria.senha}</strong>. Anote e passe só para essa pessoa, porque ela não será mostrada de novo.</Aviso>}
-    {!lista.length && <p>Nenhum morador encontrado.</p>}
+    {!lista.length && <p>{pedidos ? 'Nenhum pedido esperando aprovação.' : 'Nenhum morador encontrado.'}</p>}
     <ul className="lista">{lista.map((m) => (
       <li key={m.id}>
         <span>{m.nome}{m.papel === 'geral' ? ' (administração geral)' : m.papel === 'admin' && ' (administração)'}
-          <small>Apto {m.apartamento}, {vinculos[m.vinculo].toLowerCase()}. {m.telefone}. {m.email}</small></span>
+          <small>Apto {m.apartamento}, {(m.papel === 'morador' ? vinculos[m.vinculo] : 'Administrador').toLowerCase()}. {m.telefone}. {m.email}{pedidos && `. Pedido em ${new Date(m.criado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`}</small></span>
         <Selo status={m.status} />
         {m.id !== eu.id && m.papel !== 'geral' && (m.papel === 'morador' || eu.papel === 'geral') && <div className="acoes">
           {m.status !== 'aprovado' && <button disabled={ocupado} onClick={() => salvar(m, { status: 'aprovado' })}>{m.status === 'pendente' ? 'Aprovar' : 'Desbloquear'}</button>}
-          {m.status !== 'bloqueado' && <button className="texto perigo" disabled={ocupado} onClick={() => confirm(`Bloquear o acesso de ${m.nome}?`) && salvar(m, { status: 'bloqueado', papel: 'morador' })}>Bloquear</button>}
-          <button className="texto" disabled={ocupado} onClick={() => {
-            const apartamento = prompt(`Apartamento de ${m.nome}`, m.apartamento)?.trim();
-            if (apartamento) salvar(m, { apartamento });
-          }}>Trocar apartamento</button>
-          <button className="texto" disabled={ocupado} onClick={() => novaSenha(m)}>Gerar nova senha</button>
-          {eu.papel === 'geral' && m.status === 'aprovado' && <button className="texto" disabled={ocupado} onClick={() => {
-            const papel = m.papel === 'admin' ? 'morador' : 'admin';
-            if (confirm(papel === 'admin' ? `Dar acesso de administração a ${m.nome}?` : `Remover o acesso de administração de ${m.nome}?`)) salvar(m, { papel });
-          }}>{m.papel === 'admin' ? 'Remover administração' : 'Tornar administrador'}</button>}
+          {m.status !== 'bloqueado' && <button className="texto perigo" disabled={ocupado} onClick={() => confirm(pedidos ? `Recusar o pedido de ${m.nome}? A pessoa ficará bloqueada.` : `Bloquear o acesso de ${m.nome}?`) && salvar(m, { status: 'bloqueado', papel: 'morador' })}>{pedidos ? 'Recusar' : 'Bloquear'}</button>}
+          <button className="texto" onClick={() => setEditando(m.id)}>Editar dados</button>
+          {!pedidos && <button className="texto" disabled={ocupado} onClick={() => novaSenha(m)}>Gerar nova senha</button>}
+          <label className="nivel">Nível
+            <select value={m.papel === 'morador' ? m.vinculo : 'admin'} disabled={ocupado} onChange={(e) => mudarNivel(m, e.target.value)}>
+              {Object.entries(niveis).map(([v, nome]) => <option key={v} value={v} disabled={v === 'admin' && eu.papel !== 'geral'}>{nome}</option>)}
+            </select>
+          </label>
         </div>}
+        {m.id === eu.id && editando !== m.id && <button className="texto" onClick={() => setEditando(m.id)}>Editar dados</button>}
+        {editando === m.id && <FormUsuario valor={m} aoCancelar={() => setEditando('')}
+          aoSalvar={() => { setEditando(''); recarregar(); if (m.id === eu.id) sessao.recarregar(); }} />}
       </li>
     ))}</ul>
   </>;
@@ -68,16 +110,17 @@ const carregarReservas = async () =>
 
 function Reservas() {
   const { dados, erro, recarregar } = useDados(carregarReservas);
+  const { contarPedidos } = useSessao();
   const { ocupado, erro: falha, executar } = useAcao();
   if (!dados) return <Estado erro={erro} recarregar={recarregar} />;
   const decidir = async (r: Reserva, aprovar: boolean) => {
     const motivo = aprovar ? '' : prompt('Motivo da recusa (o morador verá este texto)');
     if (motivo === null) return;
-    if (await executar(() => ok(supabase.rpc('mlf_decidir_reserva', { p_id: r.id, p_aprovar: aprovar, p_motivo: motivo })))) recarregar();
+    if (await executar(() => ok(supabase.rpc('mlf_decidir_reserva', { p_id: r.id, p_aprovar: aprovar, p_motivo: motivo })))) { recarregar(); contarPedidos(); }
   };
   const cancelar = async (r: Reserva) => {
     if (!confirm(`Cancelar a reserva de ${formatarData(r.data)}?`)) return;
-    if (await executar(() => ok(supabase.rpc('mlf_cancelar_reserva', { p_id: r.id })))) recarregar();
+    if (await executar(() => ok(supabase.rpc('mlf_cancelar_reserva', { p_id: r.id })))) { recarregar(); contarPedidos(); }
   };
   return <>
     <Aviso>{falha}</Aviso>
@@ -174,16 +217,70 @@ function Cameras() {
   </>;
 }
 
-const abas = { Moradores, Reservas, 'Regras do salão': ConfigSalao, Câmeras: Cameras };
+const deMorador: [Permissao, string][] = [
+  ['ver_documentos', 'Ver e baixar documentos'], ['reservar', 'Reservar o salão'], ['ver_camera', 'Ver a câmera'],
+  ['ver_festas', 'Ver festas e pagar'],
+];
+const deGestao: [Permissao, string][] = [
+  ['publicar_documentos', 'Publicar e excluir documentos'], ['gerir_reservas', 'Aprovar reservas e definir regras do salão'],
+  ['gerir_usuarios', 'Aprovar e gerir usuários'], ['gerir_cameras', 'Configurar câmeras'],
+  ['gerir_festas', 'Cadastrar festas e links de pagamento'],
+];
+const carregarPermissoes = async () => new Set((
+  await ok(supabase.from('mlf_permissoes').select('nivel, permissao')) as { nivel: string; permissao: string }[]
+).map((p) => `${p.nivel}:${p.permissao}`));
+
+function Niveis() {
+  const geral = useSessao().usuario!.papel === 'geral';
+  const { dados, erro, recarregar } = useDados(carregarPermissoes);
+  const { ocupado, erro: falha, executar } = useAcao();
+  if (!dados) return <Estado erro={erro} recarregar={recarregar} />;
+  const mudar = async (nivel: string, permissao: Permissao, permitir: boolean) => {
+    await executar(() => ok(supabase.rpc('mlf_definir_permissao', { p_nivel: nivel, p_permissao: permissao, p_permitir: permitir })));
+    recarregar();
+  };
+  return <>
+    <p>{geral ? 'Marque o que cada nível pode fazer. A mudança vale na hora para todos daquele nível.' : 'Só o administrador geral pode alterar os níveis.'} Para trocar o nível de uma pessoa, use a aba Moradores.</p>
+    <Aviso>{falha}</Aviso>
+    <div className="colunas">
+      {Object.entries(niveis).map(([nivel, nome]) => (
+        <fieldset key={nivel} className="cartao" disabled={!geral || ocupado}>
+          <legend>{nome}</legend>
+          {[...deMorador, ...(nivel === 'admin' ? deGestao : [])].map(([p, texto]) => (
+            <label key={p} className="marcar">
+              <input type="checkbox" checked={dados.has(`${nivel}:${p}`)} onChange={(e) => mudar(nivel, p, e.target.checked)} /> {texto}
+            </label>
+          ))}
+          {nivel !== 'admin' && <small>Só consulta e reserva. Não publica nem altera nada.</small>}
+        </fieldset>
+      ))}
+      <div className="cartao"><h2>Administrador geral</h2><p>Tem todas as permissões. É o único que nomeia administradores e altera os níveis.</p></div>
+    </div>
+  </>;
+}
+
+const Pedidos = () => <Moradores pedidos />;
+const abas = { 'Pedidos de acesso': Pedidos, Moradores, Níveis: Niveis, Reservas, 'Regras do salão': ConfigSalao, Câmeras: Cameras };
+
+const permissaoDaAba: Record<keyof typeof abas, Permissao> = {
+  'Pedidos de acesso': 'gerir_usuarios', Moradores: 'gerir_usuarios', Níveis: 'gerir_usuarios',
+  Reservas: 'gerir_reservas', 'Regras do salão': 'gerir_reservas', Câmeras: 'gerir_cameras',
+};
 
 export default function Administracao() {
-  const [aba, setAba] = useState<keyof typeof abas>('Moradores');
+  const { pedidos, pode } = useSessao();
+  const [busca, setBusca] = useSearchParams();
+  const visiveis = (Object.keys(abas) as (keyof typeof abas)[]).filter((a) => pode(permissaoDaAba[a]));
+  const pedida = busca.get('aba') as keyof typeof abas;
+  const aba = visiveis.includes(pedida) ? pedida : visiveis[0];
+
+  const contagem: Partial<Record<keyof typeof abas, number>> = { 'Pedidos de acesso': pedidos.acessos, Reservas: pedidos.reservas };
   const Conteudo = abas[aba];
   return <>
-    <Titulo apoio="Para publicar regimento e atas, use a tela Documentos.">Gestão</Titulo>
+    <Titulo apoio="Para publicar regimento e atas, use a tela Documentos. Para cadastrar festas, use a tela Festas.">Gestão</Titulo>
     <div className="abas">
-      {(Object.keys(abas) as (keyof typeof abas)[]).map((a) =>
-        <button key={a} aria-pressed={a === aba} onClick={() => setAba(a)}>{a}</button>)}
+      {visiveis.map((a) =>
+        <button key={a} aria-pressed={a === aba} onClick={() => setBusca({ aba: a }, { replace: true })}>{a}{contagem[a] ? ` (${contagem[a]})` : ''}</button>)}
     </div>
     <Conteudo />
   </>;

@@ -5,6 +5,7 @@ Portal dos moradores do Condomínio Morada Larga do Feitosa: site, aplicativo An
 - **Acesso:** usuários e senhas próprios do condomínio. O morador se cadastra e a administração aprova, bloqueia ou gera nova senha.
 - **Documentos:** regimento, atas e outros PDFs, visíveis só para moradores aprovados.
 - **Salão de festas:** calendário, uma reserva por dia, limite por apartamento e aprovação.
+- **Festas:** a administração cadastra as festas do condomínio com valor e link de pagamento.
 - **Câmera da frente:** vídeo ao vivo dentro do aplicativo.
 - **Gestão:** moradores, reservas, regras do salão e câmeras.
 
@@ -14,11 +15,10 @@ Feito com React, Vite, Capacitor 9 e Supabase. Requer Node 24 ou mais novo.
 
 1. **Banco.** No SQL Editor do Supabase, execute uma vez cada arquivo de `supabase/migrations/`, na ordem do nome. Eles só criam itens com o prefixo `mlf_` (e o bucket `mlf-documentos`).
 2. **Chave.** Em Project Settings > API Keys, copie a chave pública (anon ou publishable). Copie `.env.example` para `.env.local` e preencha.
-3. **Administrador geral.** Cadastre-se pelo site e execute no SQL Editor:
+3. **Administrador geral.** Execute no SQL Editor. O resultado é uma senha provisória, trocada no primeiro acesso:
 
    ```sql
-   update public.mlf_usuarios set status = 'aprovado', papel = 'geral'
-   where email = 'seu-email@exemplo.com';
+   select public.mlf_int_definir_geral('seu-email@exemplo.com') as senha_provisoria;
    ```
 
 4. **Câmera.** Siga [docs/camera.md](docs/camera.md).
@@ -28,18 +28,11 @@ Feito com React, Vite, Capacitor 9 e Supabase. Requer Node 24 ou mais novo.
 O sistema não usa o login do Supabase (`auth.users`), que pertence aos outros sistemas do mesmo projeto.
 
 - `mlf_usuarios`: cadastro, papel (`morador`, `admin`, `geral`) e situação.
+- `mlf_permissoes`: o que cada nível (proprietário, inquilino, dependente, administrador) pode fazer. Edita-se em Gestão > Níveis. Moradores nunca recebem permissão de gestão.
 - `mlf_credenciais`: senhas em bcrypt. Cinco erros seguidos bloqueiam a entrada por 15 minutos.
 - `mlf_sessoes`: aparelhos conectados, por 30 dias. Guarda só o hash do código.
 
-As duas últimas não podem ser lidas pela API. Só o administrador geral nomeia, bloqueia ou redefine a senha de outros administradores. Se ele esquecer a própria senha, execute no SQL Editor e troque-a ao entrar:
-
-```sql
-update public.mlf_credenciais c
-set senha_hash = extensions.crypt('senha-provisoria', extensions.gen_salt('bf', 10)),
-    tentativas = 0, bloqueado_ate = null
-from public.mlf_usuarios u
-where u.id = c.usuario_id and u.papel = 'geral';
-```
+Credenciais e sessões não podem ser lidas pela API. Só o administrador geral nomeia, bloqueia ou redefine a senha de outros administradores. Se ele esquecer a própria senha, repita o comando do passo 3 da configuração.
 
 ## Desenvolvimento
 

@@ -42,7 +42,7 @@ form, .cartao, .grupo { display: grid; gap: 1rem; align-content: start; }
 input, select, textarea { font: inherit; font-size: 1rem; font-weight: 400; width: 100%; min-height: 44px; padding: .55rem .75rem;
   color: var(--tinta); background: #fff; border: 1px solid #8a9b80; border-radius: 8px; }
 .marcar { display: flex; gap: .6rem; align-items: center; }
-.marcar input { width: 20px; min-height: 20px; accent-color: var(--verde-escuro); }
+.marcar input { flex: none; width: 20px; min-height: 20px; accent-color: var(--verde-escuro); }
 .lado-a-lado { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: 1rem; align-items: end; }
 
 .aviso { padding: .7rem .9rem; border-radius: 8px; font-size: .92rem; }
@@ -68,15 +68,24 @@ main > * { min-width: 0; }
 .lateral { position: fixed; inset: auto 0 0; z-index: 2; background: var(--branco); border-top: 1px solid var(--linha); padding-bottom: var(--base); }
 .lateral img { display: none; }
 .lateral nav { display: flex; }
-.lateral a { flex: 1 1 0; min-width: 0; min-height: 58px; display: grid; place-content: center; justify-items: center; gap: .1rem;
+.lateral a { flex: 1 1 auto; min-width: 0; min-height: 58px; display: grid; place-content: center; justify-items: center; gap: .1rem;
   font-size: .66rem; color: var(--apoio); text-decoration: none; }
 .lateral a.active { color: var(--verde-escuro); box-shadow: inset 0 3px var(--verde); }
+
+.lateral a { position: relative; }
+.contador { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 1.25rem; padding: 0 .35rem; border-radius: 99px;
+  background: var(--vermelho); color: #fff; font-size: .72rem; line-height: 1.25rem; font-weight: 600; text-align: center; }
+.cartao.pedidos { background: var(--ambar-claro); border-color: #e9c987; }
+
+/* No celular, o perfil fica na tela inicial para o menu caber. */
+.lateral a[data-rota='/perfil'] { display: none; }
+.faixa .atalho-perfil { color: #fff; display: inline-flex; align-items: center; min-height: 44px; position: relative; z-index: 1; }
 
 .titulo { display: grid; gap: .3rem; }
 .titulo p { color: var(--apoio); }
 .faixa { color: #fff; padding: 2.25rem 1.5rem 1.5rem; border-radius: 14px; background: var(--verde); position: relative; overflow: hidden; }
 .faixa::after { content: ''; position: absolute; right: 1.5rem; bottom: 0; width: 116px; height: 88%; background: var(--hastes); background-repeat: no-repeat; }
-.faixa h1 { font-size: clamp(1.8rem, 6vw, 2.6rem); overflow-wrap: anywhere; padding-right: 5rem; }
+.faixa h1 { font-size: clamp(1.6rem, 6vw, 2.6rem); overflow-wrap: anywhere; position: relative; z-index: 1; }
 .colunas { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
 .colunas.largas { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
 .cartao { background: var(--branco); border: 1px solid var(--linha); border-radius: 14px; padding: 1.25rem; min-width: 0; }
@@ -94,6 +103,17 @@ details[open] > summary { margin-bottom: 1rem; }
 .lista button.documento { flex: 1 1 12rem; display: flex; gap: .75rem; align-items: center; text-align: left; background: none; color: inherit; padding: .4rem; overflow-wrap: anywhere; }
 .lista button.documento:hover { background: var(--folha); }
 .documento svg { color: var(--verde); }
+
+.botao { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .55rem 1.1rem; border-radius: 8px;
+  background: var(--verde-escuro); color: #fff; text-decoration: none; }
+.botao:hover { background: #21470f; }
+.festa .valor { font-size: 1.5rem; font-weight: 800; }
+.edicao { flex: 1 1 100%; padding-block: .5rem 1rem; }
+
+fieldset.cartao { margin: 0; gap: .6rem; }
+fieldset legend { float: left; font-weight: 600; font-size: 1.05rem; padding: 0; }
+.nivel { display: flex; align-items: center; gap: .5rem; font-weight: 600; padding-left: .5rem; }
+.nivel select { width: auto; }
 
 .abas { display: flex; flex-wrap: wrap; gap: .4rem; }
 .abas button { background: transparent; color: var(--verde-escuro); border-color: var(--linha); }
@@ -135,6 +155,9 @@ dd { font-weight: 600; overflow-wrap: anywhere; }
   .lateral img { display: block; width: 7.5rem; margin: 0 .75rem 2rem; }
   .lateral nav { flex-direction: column; gap: .25rem; }
   .lateral a { flex: none; min-height: 46px; display: flex; place-content: normal; align-items: center; gap: .75rem; padding-inline: .85rem; border-radius: 8px; color: #fff; font-size: .95rem; }
+  .contador { position: static; margin-left: auto; }
+  .lateral a[data-rota='/perfil'] { display: flex; }
+  .faixa .atalho-perfil { display: none; }
   .lateral a:hover { background: #ffffff1f; }
   .lateral a.active { background: #fff; color: var(--verde-escuro); box-shadow: none; }
   main { padding: 2.5rem 2rem; }

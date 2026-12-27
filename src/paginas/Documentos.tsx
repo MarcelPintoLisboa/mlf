@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { FileText } from 'lucide-react';
-import { ehAdmin, ok, supabase, type Documento } from '../supabase';
+import { ok, supabase, type Documento } from '../supabase';
 import { useSessao } from '../sessao';
 import { Aviso, Campo, Estado, Titulo, campos, formatarData, hojeIso, useAcao, useDados } from '../ui';
 
@@ -60,7 +60,7 @@ function Publicar({ aoPublicar }: { aoPublicar: () => void }) {
 }
 
 export default function Documentos() {
-  const admin = ehAdmin(useSessao().usuario!);
+  const admin = useSessao().pode('publicar_documentos');
   const { dados, erro, recarregar } = useDados(carregar);
   const [busca, setBusca] = useState('');
   const acao = useAcao();

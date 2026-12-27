@@ -57,6 +57,7 @@ const nomesStatus: Record<string, string> = {
 export const Selo = ({ status }: { status: string }) =>
   <span className={`selo ${status}`}>{nomesStatus[status]}</span>;
 
+export const niveis = { proprietario: 'Proprietário', inquilino: 'Inquilino', dependente: 'Dependente', admin: 'Administrador' };
 export const vinculos = { proprietario: 'Proprietário', inquilino: 'Inquilino', dependente: 'Dependente' };
 
 /** Datas do banco vêm como AAAA-MM-DD; o meio-dia evita troca de dia pelo fuso. */

@@ -4,6 +4,7 @@ import { useSessao } from '../sessao';
 import { Aviso, Campo, campos, useAcao, vinculos } from '../ui';
 import { Moldura } from './Acesso';
 
+/** Campos comuns ao cadastro, à correção e à Gestão. */
 export function CamposCadastro({ valor }: { valor?: Usuario }) {
   return <>
     <Campo rotulo="Nome completo"><input name="nome" autoComplete="name" minLength={3} maxLength={120} defaultValue={valor?.nome} required /></Campo>

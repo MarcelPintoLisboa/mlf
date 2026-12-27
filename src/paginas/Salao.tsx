@@ -1,13 +1,14 @@
 import { useCallback, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { ehAdmin, ok, supabase, type Configuracao, type Reserva } from '../supabase';
+import { ok, supabase, type Configuracao, type Reserva } from '../supabase';
 import { useSessao } from '../sessao';
 import { Aviso, Campo, Estado, Selo, Titulo, campos, formatarData, hojeIso, somarDias, useAcao, useDados } from '../ui';
 
 const doisDigitos = (n: number) => String(n).padStart(2, '0');
 
 export default function Salao() {
-  const usuario = useSessao().usuario!;
+  const sessao = useSessao();
+  const usuario = sessao.usuario!;
   const hoje = hojeIso();
   const [mes, setMes] = useState(hoje.slice(0, 7));
   const [escolhida, setEscolhida] = useState('');
@@ -38,7 +39,7 @@ export default function Salao() {
 
   if (!dados) return <><Titulo>Salão de festas</Titulo><Estado erro={erro} recarregar={recarregar} /></>;
   const { config, minhas } = dados;
-  const admin = ehAdmin(usuario);
+  const admin = sessao.pode('gerir_reservas');
   const primeira = admin ? hoje : somarDias(hoje, config.antecedencia_min_dias);
   const ultima = admin ? '9999-12-31' : somarDias(hoje, config.antecedencia_max_dias);
   const pronto = dados.mes === mes; // evita mostrar as datas do mês anterior durante a troca
