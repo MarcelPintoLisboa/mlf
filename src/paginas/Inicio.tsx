@@ -1,0 +1,49 @@
+import { Link } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
+import { ok, supabase, type Documento, type Reserva } from '../supabase';
+import { useSessao } from '../sessao';
+import { Estado, Selo, formatarData, hojeIso, useDados } from '../ui';
+import { useCallback } from 'react';
+
+export default function Inicio() {
+  const { morador } = useSessao();
+  const id = morador!.id;
+  const { dados, erro, recarregar } = useDados(useCallback(async () => {
+    const [reservas, atas] = await Promise.all([
+      ok(supabase.from('mlf_reservas').select('*').eq('morador_id', id).gte('data', hojeIso())
+        .in('status', ['pendente', 'aprovada']).order('data').limit(1)),
+      ok(supabase.from('mlf_documentos').select('*').eq('tipo', 'ata').order('data_documento', { ascending: false }).limit(3)),
+    ]);
+    return { reserva: reservas[0] as Reserva | undefined, atas: atas as Documento[] };
+  }, [id]));
+
+  return <>
+    <section className="faixa">
+      <p>Apartamento {morador!.apartamento}</p>
+      <h1>Olá, {morador!.nome.split(' ')[0]}</h1>
+    </section>
+    {!dados ? <Estado erro={erro} recarregar={recarregar} /> : (
+      <div className="colunas">
+        <section className="cartao">
+          <h2>Sua próxima reserva</h2>
+          {dados.reserva
+            ? <p className="linha"><strong>{formatarData(dados.reserva.data)}</strong><Selo status={dados.reserva.status} /></p>
+            : <p>Você não tem reserva do salão de festas.</p>}
+          <Link to="/salao">{dados.reserva ? 'Ver reservas' : 'Reservar o salão'} <ArrowRight aria-hidden /></Link>
+        </section>
+        <section className="cartao">
+          <h2>Atas recentes</h2>
+          {dados.atas.length
+            ? <ul className="lista">{dados.atas.map((a) => <li key={a.id}><span>{a.titulo}</span><small>{formatarData(a.data_documento)}</small></li>)}</ul>
+            : <p>Nenhuma ata publicada ainda.</p>}
+          <Link to="/documentos">Ver documentos <ArrowRight aria-hidden /></Link>
+        </section>
+        <section className="cartao">
+          <h2>Câmera da frente</h2>
+          <p>Veja a entrada do prédio ao vivo.</p>
+          <Link to="/camera">Abrir câmera <ArrowRight aria-hidden /></Link>
+        </section>
+      </div>
+    )}
+  </>;
+}

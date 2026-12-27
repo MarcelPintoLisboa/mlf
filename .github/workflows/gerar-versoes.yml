@@ -1,0 +1,279 @@
+name: Gerar versões (web, Android e iOS)
+
+# push na main ou pull request: testa e gera a versão web
+# tag v1.2.3: gera web, APK e IPA e publica em Releases
+# botão "Run workflow": gera web e os aplicativos marcados
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: Versão (ex. 1.0.0). Vazio usa a do package.json
+        required: false
+        type: string
+      android:
+        description: Gerar APK (Android)
+        type: boolean
+        default: true
+      ios:
+        description: Gerar IPA (iPhone)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: versoes-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 24
+  VERSAO_CODIGO: ${{ github.run_number }}
+
+jobs:
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      versao: ${{ steps.versao.outputs.nome }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Definir versão
+        id: versao
+        env:
+          PEDIDA: ${{ inputs.versao }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then nome="${GITHUB_REF_NAME#v}"
+          elif [ -n "$PEDIDA" ]; then nome="${PEDIDA#v}"
+          else nome="$(node -p "require('./package.json').version")"; fi
+          if ! [[ "$nome" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Versão inválida: use o formato 1.2.3"; exit 1
+          fi
+          echo "nome=$nome" >> "$GITHUB_OUTPUT"
+      - name: Conferir configuração do Supabase
+        env:
+          CHAVE: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$CHAVE" ]; then
+            texto="Crie a variável VITE_SUPABASE_ANON_KEY em Settings > Secrets and variables > Actions > Variables."
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::error::$texto"; exit 1
+            fi
+            echo "::warning::$texto"
+          fi
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_PUBLIC_URL: ${{ vars.VITE_PUBLIC_URL }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web
+          path: dist
+          if-no-files-found: error
+      - name: Preparar GitHub Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PUBLICAR_PAGES == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  pages:
+    name: Publicar site
+    needs: web
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PUBLICAR_PAGES == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - id: publicar
+        uses: actions/deploy-pages@v5
+
+  android:
+    name: Android (APK)
+    needs: web
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSAO_NOME: ${{ needs.web.outputs.versao }}
+      ASSINAR: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: dist
+      - run: npm ci
+      - run: npx cap sync android
+      - name: Gerar APK e AAB assinados
+        if: env.ASSINAR == 'true'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export KEYSTORE_ARQUIVO="$RUNNER_TEMP/mlf.keystore"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_ARQUIVO"
+          bash ./gradlew --no-daemon assembleRelease bundleRelease
+          rm -f "$KEYSTORE_ARQUIVO"
+          mkdir -p ../saida
+          cp app/build/outputs/apk/release/app-release.apk "../saida/comunidade-mlf-$VERSAO_NOME.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "../saida/comunidade-mlf-$VERSAO_NOME.aab"
+      - name: Gerar APK de teste
+        if: env.ASSINAR != 'true'
+        working-directory: android
+        run: |
+          echo "::warning::Sem keystore configurada: o APK gerado serve para testes. Veja docs/publicacao.md."
+          bash ./gradlew --no-daemon assembleDebug
+          mkdir -p ../saida
+          cp app/build/outputs/apk/debug/app-debug.apk "../saida/comunidade-mlf-$VERSAO_NOME-teste.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: saida
+          if-no-files-found: error
+
+  ios:
+    name: iOS (IPA)
+    needs: web
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.ios)
+    # O Capacitor 9 exige Xcode 27, que ainda não está em macos-latest.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      VERSAO_NOME: ${{ needs.web.outputs.versao }}
+      ASSINAR: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/download-artifact@v8
+        with:
+          name: web
+          path: dist
+      - run: npm ci
+      - run: npx cap sync ios
+      - name: Gerar IPA assinado
+        if: env.ASSINAR == 'true'
+        working-directory: ios/App
+        env:
+          CERTIFICADO: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          SENHA_CERTIFICADO: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PERFIL: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          METODO: ${{ vars.IOS_EXPORT_METHOD || 'app-store-connect' }}
+        run: |
+          chaveiro="$RUNNER_TEMP/mlf.keychain-db"
+          senha="$(uuidgen)"
+          echo "$CERTIFICADO" | base64 --decode > "$RUNNER_TEMP/certificado.p12"
+          echo "$PERFIL" | base64 --decode > "$RUNNER_TEMP/perfil.mobileprovision"
+          security create-keychain -p "$senha" "$chaveiro"
+          security set-keychain-settings -lut 21600 "$chaveiro"
+          security unlock-keychain -p "$senha" "$chaveiro"
+          security import "$RUNNER_TEMP/certificado.p12" -P "$SENHA_CERTIFICADO" -A -t cert -f pkcs12 -k "$chaveiro"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$senha" "$chaveiro" > /dev/null
+          security list-keychains -d user -s "$chaveiro" login.keychain-db
+
+          security cms -D -i "$RUNNER_TEMP/perfil.mobileprovision" > "$RUNNER_TEMP/perfil.plist"
+          ler() { /usr/libexec/PlistBuddy -c "Print $1" "$RUNNER_TEMP/perfil.plist"; }
+          uuid="$(ler :UUID)"; equipe="$(ler :TeamIdentifier:0)"
+          identidade="$(security find-identity -v -p codesigning "$chaveiro" | awk 'NR==1 {print $2}')"
+          for pasta in "$HOME/Library/MobileDevice/Provisioning Profiles" \
+                       "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$pasta"
+            cp "$RUNNER_TEMP/perfil.mobileprovision" "$pasta/$uuid.mobileprovision"
+          done
+
+          # A assinatura vale só para o alvo App; os pacotes Swift não aceitam perfil.
+          EQUIPE="$equipe" UUID="$uuid" IDENTIDADE="$identidade" perl -pi -e \
+            's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual; DEVELOPMENT_TEAM = $ENV{EQUIPE}; PROVISIONING_PROFILE = "$ENV{UUID}"; PROVISIONING_PROFILE_SPECIFIER = "$ENV{UUID}"; CODE_SIGN_IDENTITY = "$ENV{IDENTIDADE}";/' \
+            App.xcodeproj/project.pbxproj
+
+          opcoes="$RUNNER_TEMP/opcoes.plist"
+          plutil -create xml1 "$opcoes"
+          plutil -insert method -string "$METODO" "$opcoes"
+          plutil -insert signingStyle -string manual "$opcoes"
+          plutil -insert teamID -string "$equipe" "$opcoes"
+          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles dict" \
+            -c "Add :provisioningProfiles:br.com.comunidademlf.app string $uuid" "$opcoes"
+
+          xcodebuild archive -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            MARKETING_VERSION="$VERSAO_NOME" CURRENT_PROJECT_VERSION="$VERSAO_CODIGO"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$opcoes" -exportPath "$RUNNER_TEMP/exportado"
+          mkdir -p "$GITHUB_WORKSPACE/saida"
+          cp "$RUNNER_TEMP"/exportado/*.ipa "$GITHUB_WORKSPACE/saida/comunidade-mlf-$VERSAO_NOME.ipa"
+      - name: Gerar IPA sem assinatura
+        if: env.ASSINAR != 'true'
+        working-directory: ios/App
+        run: |
+          echo "::warning::Sem certificado da Apple: o IPA gerado não instala em iPhones até ser assinado. Veja docs/publicacao.md."
+          xcodebuild build -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/derivados" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$VERSAO_NOME" CURRENT_PROJECT_VERSION="$VERSAO_CODIGO"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" "$GITHUB_WORKSPACE/saida"
+          cp -R "$RUNNER_TEMP/derivados/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$GITHUB_WORKSPACE/saida/comunidade-mlf-$VERSAO_NOME-sem-assinatura.ipa" Payload
+      - name: Apagar credenciais
+        if: always() && env.ASSINAR == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/mlf.keychain-db" || true
+          rm -f "$RUNNER_TEMP/certificado.p12" "$RUNNER_TEMP/perfil.mobileprovision"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios
+          path: saida
+          if-no-files-found: error
+
+  release:
+    name: Publicar em Releases
+    needs: [web, android, ios]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: arquivos
+      - name: Criar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSAO: ${{ needs.web.outputs.versao }}
+        run: |
+          (cd arquivos/web && zip -qr "../comunidade-mlf-$VERSAO-web.zip" .)
+          gh release create "$GITHUB_REF_NAME" --title "Comunidade MLF $VERSAO" --generate-notes --verify-tag \
+            arquivos/*.zip arquivos/android/* arquivos/ios/*

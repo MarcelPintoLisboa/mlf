@@ -1,0 +1,11 @@
+{
+  "appId": "br.com.comunidademlf.app",
+  "appName": "Comunidade MLF",
+  "webDir": "dist",
+  "backgroundColor": "#4c8534",
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}
