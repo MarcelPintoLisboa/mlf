@@ -46,6 +46,14 @@ function Corrigir({ valor, aoSalvar }: { valor: Usuario; aoSalvar: () => void })
 export function Situacao({ usuario }: { usuario: Usuario }) {
   const { recarregar, sair, erro } = useSessao();
   const [corrigindo, setCorrigindo] = useState(false);
+  const [verificando, setVerificando] = useState(false);
+  const [verificado, setVerificado] = useState('');
+  const verificar = async () => {
+    setVerificando(true);
+    await recarregar();
+    setVerificando(false);
+    setVerificado(new Date().toLocaleTimeString('pt-BR'));
+  };
   if (corrigindo) return <Corrigir valor={usuario} aoSalvar={() => setCorrigindo(false)} />;
   return (
     <Moldura>
@@ -53,7 +61,8 @@ export function Situacao({ usuario }: { usuario: Usuario }) {
         <h1>Cadastro em análise</h1>
         <p>{usuario.nome}, apartamento {usuario.apartamento}. Assim que a administração aprovar, seu acesso é liberado aqui.</p>
         <Aviso>{erro}</Aviso>
-        <button onClick={recarregar}>Verificar de novo</button>
+        {verificado && !erro && !verificando && <Aviso tipo="info">Ainda em análise. Verificado às {verificado}.</Aviso>}
+        <button disabled={verificando} onClick={verificar}>{verificando ? 'Verificando…' : 'Verificar de novo'}</button>
         <button className="secundario" onClick={() => setCorrigindo(true)}>Corrigir meus dados</button>
       </> : <>
         <h1>Acesso bloqueado</h1>

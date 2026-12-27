@@ -299,6 +299,23 @@ test('trocar o nível de uma pessoa', async () => {
   assert.equal((await como('ana', 'select public.mlf_admin() a'))[0].a, false);
 });
 
+test('administração exclui usuários dentro da hierarquia', async () => {
+  const excluir = (quem, alvo) => como(quem, `select public.mlf_excluir_usuario($1)`, [id[alvo]]);
+  await cadastrar('zeca', '808');
+  await atualizar('admin', 'zeca', 'aprovado', 'morador', '808');
+  await reservar('zeca', await dia(30));
+  for (const quem of ['ana', 'zeca', null]) await assert.rejects(excluir(quem, 'zeca'), /não permite/);
+  for (const quem of ['admin', 'geral']) await assert.rejects(excluir(quem, 'geral'), /não pode ser alterado/);
+  await assert.rejects(excluir('admin', 'admin'), /não pode ser alterado/);
+  await atualizar('geral', 'zeca', 'aprovado', 'admin', '808');
+  await assert.rejects(excluir('admin', 'zeca'), /Só o administrador geral/);
+  await excluir('geral', 'zeca');
+  assert.equal((await db.query('select 1 from public.mlf_reservas where morador_id = $1', [id.zeca])).rows.length, 0);
+  assert.equal((await como('zeca', 'select id from public.mlf_meu_cadastro()')).length, 0);
+  assert.match((await entrar('zeca@teste.com', SENHA)).erro, /incorretos/);
+  await cadastrar('zeca', '808'); // o e-mail fica livre para um novo cadastro
+});
+
 test('morador bloqueado perde o acesso e não apaga o próprio registro', async () => {
   await atualizar('admin', 'bia', 'bloqueado', 'morador');
   assert.equal((await como('bia', 'select * from public.mlf_cameras')).length, 0);

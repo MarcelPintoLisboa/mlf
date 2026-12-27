@@ -52,6 +52,10 @@ function Moradores({ pedidos = false }: { pedidos?: boolean }) {
       p_id: m.id, p_status: n.status, p_papel: n.papel, p_apartamento: n.apartamento,
     })))) { recarregar(); sessao.contarPedidos(); }
   };
+  const excluir = async (m: Usuario) => {
+    if (!confirm(`Excluir ${m.nome}? O acesso e todas as reservas dessa pessoa serão apagados. Isso não pode ser desfeito.`)) return;
+    if (await executar(() => ok(supabase.rpc('mlf_excluir_usuario', { p_id: m.id })))) { recarregar(); sessao.contarPedidos(); }
+  };
   const mudarNivel = async (m: Usuario, nivel: string) => {
     if (nivel === 'admin' && !confirm(`Dar acesso de administração a ${m.nome}?`)) return;
     if (await executar(() => ok(supabase.rpc('mlf_definir_nivel', { p_id: m.id, p_nivel: nivel })))) recarregar();
@@ -94,6 +98,7 @@ function Moradores({ pedidos = false }: { pedidos?: boolean }) {
               {Object.entries(niveis).map(([v, nome]) => <option key={v} value={v} disabled={v === 'admin' && eu.papel !== 'geral'}>{nome}</option>)}
             </select>
           </label>
+          <button className="texto perigo" disabled={ocupado} onClick={() => excluir(m)}>Excluir</button>
         </div>}
         {m.id === eu.id && editando !== m.id && <button className="texto" onClick={() => setEditando(m.id)}>Editar dados</button>}
         {editando === m.id && <FormUsuario valor={m} aoCancelar={() => setEditando('')}
