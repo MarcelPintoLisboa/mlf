@@ -2,7 +2,24 @@
 
 Câmeras IP e DVRs transmitem em RTSP, que navegadores e celulares não abrem. É preciso um conversor para HLS, e o endereço final deve usar HTTPS.
 
-## Caminho sugerido: MediaMTX
+## Conectar com código
+
+Precisa de um computador com Windows 10 ou 11, sempre ligado e na mesma rede da câmera ou do gravador.
+
+1. Nesse computador, entre no site como administrador e abra Gestão > Câmeras.
+2. Clique em Gerar código e em Baixar conector.
+3. Abra o arquivo, escolha a marca e a câmera e digite o usuário e a senha dela.
+
+O conector ([conectar-camera.ps1](../public/conector/conectar-camera.ps1)) baixa o MediaMTX e o cloudflared em versões fixas, conferidas por hash, converte o vídeo e abre um túnel, sem mexer no roteador. A cada minuto, informa o endereço ao sistema. Volta quando o mesmo usuário entra no Windows.
+
+- A senha da câmera fica só nesse computador, cifrada pelo Windows. Os moradores recebem outra senha, trocada a cada início.
+- Excluir a câmera na Gestão desliga o conector.
+- O túnel gratuito da Cloudflare (trycloudflare.com) é para testes e não tem garantia de funcionamento. Para uso permanente, crie um túnel com domínio próprio apontando para `http://127.0.0.1:18888` e execute o conector com `-UrlPublica https://camera.seu-dominio.com.br`. Confira se os termos do serviço permitem vídeo.
+- Cada computador atende uma câmera.
+
+O código QR impresso na câmera serve só para o aplicativo do fabricante.
+
+## Configuração manual: MediaMTX
 
 O [MediaMTX](https://github.com/bluenviron/mediamtx) é gratuito e roda em um computador ligado na rede do condomínio. Exemplo de `mediamtx.yml`:
 

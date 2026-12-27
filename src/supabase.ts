@@ -14,9 +14,11 @@ export function guardarSessao(token: string | null) {
   else localStorage.removeItem(CHAVE_SESSAO);
 }
 
+export const apiUrl: string = import.meta.env.VITE_SUPABASE_URL || 'https://eoowbybfrbmjxcjfniuu.supabase.co';
+export const apiChave = chave || 'nao-configurada';
 export const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL || 'https://eoowbybfrbmjxcjfniuu.supabase.co',
-  chave || 'nao-configurada',
+  apiUrl,
+  apiChave,
   {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: {
@@ -37,8 +39,8 @@ export interface Usuario {
   trocar_senha: boolean;
   criado_em: string;
 }
-export type Permissao = 'ver_documentos' | 'reservar' | 'ver_camera' | 'ver_festas'
-  | 'publicar_documentos' | 'gerir_reservas' | 'gerir_usuarios' | 'gerir_cameras' | 'gerir_festas';
+export type Permissao = 'ver_documentos' | 'reservar' | 'ver_camera' | 'ver_festas' | 'registrar_ocorrencia'
+  | 'publicar_documentos' | 'gerir_reservas' | 'gerir_usuarios' | 'gerir_cameras' | 'gerir_festas' | 'gerir_ocorrencias';
 export interface Documento {
   id: string; tipo: 'regimento' | 'ata' | 'outro'; titulo: string; data_documento: string; caminho: string;
 }
@@ -55,9 +57,16 @@ export interface Festa {
   id: string; titulo: string; data: string; horario: string | null; local: string | null; descricao: string | null;
   valor: number | null; link_pagamento: string | null; pagar_ate: string | null; publicada: boolean;
 }
+export interface Ocorrencia {
+  id: string; numero: number; nome: string; apartamento: string; telefone: string; email: string; descricao: string;
+  status: 'aberta' | 'em_andamento' | 'resolvida'; resposta: string | null; criado_em: string;
+  anexos: { caminho: string; nome: string }[];
+}
 export interface Camera {
   id: string; nome: string; tipo: 'hls' | 'pagina'; url: string;
   usuario: string | null; senha: string | null; ativa: boolean;
+  /** Último sinal do conector; nulo em câmeras cadastradas à mão. */
+  visto_em: string | null;
 }
 
 export function mensagem(e: unknown): string {

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ok, supabase, type Camera, type Configuracao, type Permissao, type Usuario, type Reserva } from '../supabase';
+import { apiChave, apiUrl, ok, supabase, type Camera, type Configuracao, type Permissao, type Usuario, type Reserva } from '../supabase';
 import { useSessao } from '../sessao';
 import { CamposCadastro } from './Cadastro';
+import { ListaOcorrencias } from './Ocorrencias';
 import { Aviso, Campo, Estado, Selo, Titulo, campos, formatarData, hojeIso, useAcao, useDados, niveis, vinculos } from '../ui';
 
 const carregarMoradores = async () =>
@@ -53,7 +54,7 @@ function Moradores({ pedidos = false }: { pedidos?: boolean }) {
     })))) { recarregar(); sessao.contarPedidos(); }
   };
   const excluir = async (m: Usuario) => {
-    if (!confirm(`Excluir ${m.nome}? O acesso e todas as reservas dessa pessoa serão apagados. Isso não pode ser desfeito.`)) return;
+    if (!confirm(`Excluir ${m.nome}? O acesso e todas as reservas dessa pessoa serão apagados. As ocorrências continuam no livro. Isso não pode ser desfeito.`)) return;
     if (await executar(() => ok(supabase.rpc('mlf_excluir_usuario', { p_id: m.id })))) { recarregar(); sessao.contarPedidos(); }
   };
   const mudarNivel = async (m: Usuario, nivel: string) => {
@@ -182,22 +183,87 @@ function ConfigSalao() {
 const carregarCameras = async () =>
   await ok(supabase.from('mlf_cameras').select('*').order('criado_em')) as Camera[];
 
+/** Arquivo que o administrador abre no computador do condomínio. Já leva o código. */
+function baixarConector(codigo: string) {
+  const script = new URL('conector/conectar-camera.ps1', document.baseURI.split('#')[0]).href;
+  const linhas = [
+    '@echo off', 'title Conector de camera - Comunidade MLF',
+    `set "MLF_API=${apiUrl}"`, `set "MLF_CHAVE=${apiChave}"`, `set "MLF_CODIGO=${codigo}"`,
+    'set "PASTA=%LOCALAPPDATA%\\MLF-Camera"', 'if not exist "%PASTA%" mkdir "%PASTA%"',
+    `curl.exe -fsSL "${script}" -o "%PASTA%\\conectar-camera.ps1"`,
+    'if errorlevel 1 (echo Sem internet. Tente de novo. & pause & exit /b 1)',
+    'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%PASTA%\\conectar-camera.ps1"', 'pause', '',
+  ];
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([linhas.join('\r\n')], { type: 'application/octet-stream' }));
+  link.download = 'conectar-camera.cmd';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+function ConectarCamera({ total, recarregar }: { total: number; recarregar: () => void }) {
+  const { ocupado, erro, executar } = useAcao();
+  const [pedido, setPedido] = useState<{ codigo: string; antes: number }>();
+  const conectou = pedido !== undefined && total > pedido.antes;
+  useEffect(() => {
+    if (!pedido || conectou) return;
+    const relogio = setInterval(recarregar, 8000);
+    return () => clearInterval(relogio);
+  }, [pedido, conectou, recarregar]);
+  return (
+    <section className="cartao">
+      <h2>Conectar câmera com código</h2>
+      {conectou && <Aviso tipo="ok">Câmera conectada. Os moradores já podem assistir.</Aviso>}
+      {!pedido || conectou ? (
+        <form onSubmit={async (e) => {
+          const { nome } = campos(e);
+          await executar(async () => {
+            const codigo = await ok(supabase.rpc('mlf_gerar_codigo_camera', { p_nome: nome })) as string;
+            setPedido({ codigo, antes: total });
+          });
+        }}>
+          <p>Abra esta tela em um computador com Windows que fique sempre ligado, na mesma rede da câmera. Tenha em mãos o usuário e a senha dela.</p>
+          <Campo rotulo="Nome da câmera"><input name="nome" defaultValue="Frente do prédio" minLength={2} maxLength={80} required /></Campo>
+          <Aviso>{erro}</Aviso>
+          <button disabled={ocupado}>Gerar código</button>
+        </form>
+      ) : <>
+        <p>Código: <strong className="codigo grande">{pedido.codigo.slice(0, 4)}-{pedido.codigo.slice(4)}</strong></p>
+        <ol className="passos">
+          <li>Baixe o conector neste computador. O código já vai dentro dele e vale por 30 minutos.</li>
+          <li>Abra o arquivo baixado. Se o Windows avisar, clique em "Mais informações" e em "Executar assim mesmo".</li>
+          <li>Escolha a marca e a câmera encontrada na rede. Depois, digite o usuário e a senha dela.</li>
+        </ol>
+        <button onClick={() => baixarConector(pedido.codigo)}>Baixar conector</button>
+        <p role="status">Esperando a câmera se conectar…</p>
+        <button className="texto" onClick={() => setPedido(undefined)}>Gerar outro código</button>
+      </>}
+    </section>
+  );
+}
+
+/** O conector dá sinal a cada minuto. */
+const semSinal = (c: Camera) => c.visto_em !== null && Date.now() - new Date(c.visto_em).getTime() > 3 * 60_000;
+
 function Cameras() {
   const { dados, erro, recarregar } = useDados(carregarCameras);
   const { ocupado, erro: falha, executar } = useAcao();
   if (!dados) return <Estado erro={erro} recarregar={recarregar} />;
   const fazer = async (acao: () => Promise<unknown>) => { if (await executar(acao)) recarregar(); };
   return <>
+    <ConectarCamera total={dados.length} recarregar={recarregar} />
     <ul className="lista">{dados.map((c) => (
       <li key={c.id}>
-        <span>{c.nome}{!c.ativa && ' (oculta)'}<small>{c.url}</small></span>
+        <span>{c.nome}{!c.ativa && ' (oculta)'}<small>{c.visto_em === null ? c.url : semSinal(c) ? `Sem sinal desde ${new Date(c.visto_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Confira o computador do conector.` : 'Conectada'}</small></span>
         <div className="acoes">
           <button className="texto" disabled={ocupado} onClick={() => fazer(() => ok(supabase.from('mlf_cameras').update({ ativa: !c.ativa }).eq('id', c.id)))}>{c.ativa ? 'Ocultar' : 'Mostrar'}</button>
           <button className="texto perigo" disabled={ocupado} onClick={() => confirm(`Excluir a câmera "${c.nome}"?`) && fazer(() => ok(supabase.from('mlf_cameras').delete().eq('id', c.id)))}>Excluir</button>
         </div>
       </li>
     ))}</ul>
-    <form className="cartao" onSubmit={(e) => {
+    <details className="cartao">
+    <summary>Cadastrar por endereço (avançado)</summary>
+    <form onSubmit={(e) => {
       const form = e.currentTarget;
       const c = campos(e);
       fazer(async () => {
@@ -207,7 +273,6 @@ function Cameras() {
         form.reset();
       });
     }}>
-      <h2>Adicionar câmera</h2>
       <Campo rotulo="Nome"><input name="nome" defaultValue="Frente do prédio" minLength={2} maxLength={80} required /></Campo>
       <Campo rotulo="Tipo"><select name="tipo"><option value="hls">Vídeo HLS (.m3u8)</option><option value="pagina">Página do fabricante</option></select></Campo>
       <Campo rotulo="Endereço" dica="Precisa começar com https://. Endereços rtsp:// exigem o conversor descrito em docs/camera.md."><input name="url" type="url" pattern="https://.+" required /></Campo>
@@ -219,17 +284,20 @@ function Cameras() {
       <Aviso>{falha}</Aviso>
       <button disabled={ocupado}>Adicionar câmera</button>
     </form>
+    </details>
   </>;
 }
 
 const deMorador: [Permissao, string][] = [
   ['ver_documentos', 'Ver e baixar documentos'], ['reservar', 'Reservar o salão'], ['ver_camera', 'Ver a câmera'],
   ['ver_festas', 'Ver festas e pagar'],
+  ['registrar_ocorrencia', 'Registrar ocorrências'],
 ];
 const deGestao: [Permissao, string][] = [
   ['publicar_documentos', 'Publicar e excluir documentos'], ['gerir_reservas', 'Aprovar reservas e definir regras do salão'],
   ['gerir_usuarios', 'Aprovar e gerir usuários'], ['gerir_cameras', 'Configurar câmeras'],
   ['gerir_festas', 'Cadastrar festas e links de pagamento'],
+  ['gerir_ocorrencias', 'Ver e responder ocorrências'],
 ];
 const carregarPermissoes = async () => new Set((
   await ok(supabase.from('mlf_permissoes').select('nivel, permissao')) as { nivel: string; permissao: string }[]
@@ -256,7 +324,7 @@ function Niveis() {
               <input type="checkbox" checked={dados.has(`${nivel}:${p}`)} onChange={(e) => mudar(nivel, p, e.target.checked)} /> {texto}
             </label>
           ))}
-          {nivel !== 'admin' && <small>Só consulta e reserva. Não publica nem altera nada.</small>}
+          {nivel !== 'admin' && <small>Consulta, reserva e registra ocorrências. Não publica nem altera nada.</small>}
         </fieldset>
       ))}
       <div className="cartao"><h2>Administrador geral</h2><p>Tem todas as permissões. É o único que nomeia administradores e altera os níveis.</p></div>
@@ -265,11 +333,12 @@ function Niveis() {
 }
 
 const Pedidos = () => <Moradores pedidos />;
-const abas = { 'Pedidos de acesso': Pedidos, Moradores, Níveis: Niveis, Reservas, 'Regras do salão': ConfigSalao, Câmeras: Cameras };
+const TodasOcorrencias = () => <ListaOcorrencias todas />;
+const abas = { 'Pedidos de acesso': Pedidos, Moradores, Níveis: Niveis, Reservas, Ocorrências: TodasOcorrencias, 'Regras do salão': ConfigSalao, Câmeras: Cameras };
 
 const permissaoDaAba: Record<keyof typeof abas, Permissao> = {
   'Pedidos de acesso': 'gerir_usuarios', Moradores: 'gerir_usuarios', Níveis: 'gerir_usuarios',
-  Reservas: 'gerir_reservas', 'Regras do salão': 'gerir_reservas', Câmeras: 'gerir_cameras',
+  Ocorrências: 'gerir_ocorrencias', Reservas: 'gerir_reservas', 'Regras do salão': 'gerir_reservas', Câmeras: 'gerir_cameras',
 };
 
 export default function Administracao() {
@@ -279,7 +348,7 @@ export default function Administracao() {
   const pedida = busca.get('aba') as keyof typeof abas;
   const aba = visiveis.includes(pedida) ? pedida : visiveis[0];
 
-  const contagem: Partial<Record<keyof typeof abas, number>> = { 'Pedidos de acesso': pedidos.acessos, Reservas: pedidos.reservas };
+  const contagem: Partial<Record<keyof typeof abas, number>> = { 'Pedidos de acesso': pedidos.acessos, Reservas: pedidos.reservas, Ocorrências: pedidos.ocorrencias };
   const Conteudo = abas[aba];
   return <>
     <Titulo apoio="Para publicar regimento e atas, use a tela Documentos. Para cadastrar festas, use a tela Festas.">Gestão</Titulo>

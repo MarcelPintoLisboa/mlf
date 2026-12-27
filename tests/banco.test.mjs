@@ -34,8 +34,9 @@ async function cadastrar(quem, apto) {
   id[quem] = (await como(quem, 'select id from public.mlf_meu_cadastro()'))[0].id;
 }
 
-before(async () => {
-  db = new PGlite({ extensions: { pgcrypto } });
+// Banco com as migrações até a informada (ou todas).
+async function criarBanco(ate = '~') {
+  const db = new PGlite({ extensions: { pgcrypto } });
   // Imitação mínima do que o Supabase já traz pronto.
   await db.exec(`
     create role anon; create role authenticated;
@@ -56,7 +57,12 @@ before(async () => {
     insert into auth.users values (gen_random_uuid(), 'outro@sistema.com', 'x', '{}'),
       (gen_random_uuid(), 'invalido@teste.com', 'x', '{"mlf": {"nome": "X"}}');
   `);
-  for (const f of readdirSync(pasta).sort()) await db.exec(readFileSync(new URL(f, pasta), 'utf8'));
+  for (const f of readdirSync(pasta).sort().filter((n) => n <= ate)) await db.exec(readFileSync(new URL(f, pasta), 'utf8'));
+  return db;
+}
+
+before(async () => {
+  db = await criarBanco();
 
   for (const [quem, apto] of [['geral', '101'], ['admin', '102'], ['ana', '202'], ['bia', '202'], ['leo', '303']])
     await cadastrar(quem, apto);
@@ -228,8 +234,8 @@ test('definir administrador geral só funciona pelo SQL Editor e recupera o aces
 test('níveis: permissões valem no banco e só o administrador geral as altera', async () => {
   const definir = (quem, nivel, perm, sim) => como(quem, `select public.mlf_definir_permissao($1, $2, $3)`, [nivel, perm, sim]);
   const minhas = async (quem) => (await como(quem, 'select p from public.mlf_minhas_permissoes() p')).map((r) => r.p).sort();
-  assert.deepEqual(await minhas('ana'), ['reservar', 'ver_camera', 'ver_documentos', 'ver_festas']); // proprietária
-  assert.equal((await minhas('admin')).length, 9);
+  assert.deepEqual(await minhas('ana'), ['registrar_ocorrencia', 'reservar', 'ver_camera', 'ver_documentos', 'ver_festas']); // proprietária
+  assert.equal((await minhas('admin')).length, 11);
   assert.deepEqual(await minhas('leo'), []); // pendente
   await assert.rejects(definir('admin', 'proprietario', 'reservar', false), /Só o administrador geral/);
   await assert.rejects(definir('ana', 'proprietario', 'reservar', false), /Só o administrador geral/);
@@ -265,24 +271,89 @@ test('festas: administração cadastra, morador só vê as publicadas', async ()
   for (const quem of ['leo', null]) assert.equal((await como(quem, 'select id from public.mlf_festas')).length, 0);
 });
 
-test('migrações de gestão e níveis podem ser executadas de novo', async () => {
-  for (const f of readdirSync(pasta).filter((n) => /gestao|niveis/.test(n)))
+test('conector de câmera: código de uso único, publicação e desligamento', async () => {
+  const gerar = (quem) => como(quem, `select public.mlf_gerar_codigo_camera('Garagem') c`).then((r) => r[0].c);
+  const parear = (codigo) => como(null, `select public.mlf_parear_camera($1) t`, [codigo]).then((r) => r[0].t);
+  const publicar = (t, url) => como(null, `select public.mlf_publicar_camera($1, $2, 'moradores', 's')`, [t, url]);
+  const garagem = async (quem) => (await como(quem, `select id, url, visto_em from public.mlf_cameras where nome = 'Garagem'`));
+  for (const quem of ['ana', null]) await assert.rejects(gerar(quem), /não permite configurar/);
+  await assert.rejects(como('geral', 'select * from public.mlf_conectores'), /permission denied/);
+  const codigo = await gerar('admin');
+  assert.match(codigo, /^[A-HJ-NP-Z2-9]{8}$/);
+  await assert.rejects(parear('AAAA2222'), /inválido ou vencido/);
+  const chave = await parear(`${codigo.slice(0, 4).toLowerCase()}-${codigo.slice(4)}`);
+  await assert.rejects(parear(codigo), /inválido ou vencido/);
+  await assert.rejects(publicar('chave-falsa', 'https://a.exemplo/x.m3u8'), /CONECTOR_REMOVIDO/);
+  await assert.rejects(publicar(chave, 'http://inseguro/x.m3u8'), /check constraint/);
+  await publicar(chave, 'https://a.exemplo/x.m3u8');
+  await publicar(chave, 'https://b.exemplo/x.m3u8');
+  const [c, ...resto] = await garagem('ana');
+  assert.equal(resto.length, 0);
+  assert.equal(c.url, 'https://b.exemplo/x.m3u8');
+  assert.ok(c.visto_em);
+  await como('admin', 'delete from public.mlf_cameras where id = $1', [c.id]);
+  await assert.rejects(publicar(chave, 'https://b.exemplo/x.m3u8'), /CONECTOR_REMOVIDO/);
+  const velho = await gerar('admin');
+  await db.exec(`update public.mlf_conectores set codigo_expira = now() where token_hash is null`);
+  await assert.rejects(parear(velho), /inválido ou vencido/);
+});
+
+test('as últimas migrações podem ser executadas de novo sem refazer o que foi desmarcado', async () => {
+  await db.exec(`delete from public.mlf_permissoes where nivel = 'dependente' and permissao = 'registrar_ocorrencia'`);
+  for (const f of readdirSync(pasta).filter((n) => /ocorrencias|conector/.test(n)))
     await db.exec(readFileSync(new URL(f, pasta), 'utf8'));
+  assert.equal((await db.query(`select 1 from public.mlf_permissoes where nivel = 'dependente' and permissao = 'registrar_ocorrencia'`)).rows.length, 0);
 });
 
 test('banco que tinha níveis, mas não festas, é completado', async () => {
-  await db.exec(`drop table public.mlf_festas;
+  const nome = '20261227180000_mlf_niveis_festas.sql';
+  const antigo = await criarBanco(nome);
+  await antigo.exec(`drop table public.mlf_festas;
     delete from public.mlf_permissoes where permissao like '%festas' or (nivel = 'inquilino' and permissao = 'reservar');
     alter table public.mlf_permissoes drop constraint mlf_permissoes_validas;
     alter table public.mlf_permissoes add constraint mlf_permissoes_validas check (permissao not like '%festas');`);
-  const sql = readFileSync(new URL('20261227180000_mlf_niveis_festas.sql', pasta), 'utf8');
-  await db.exec(sql);
-  assert.equal((await como('ana', `select public.mlf_pode('ver_festas') p`))[0].p, true);
-  assert.equal((await como('admin', `select public.mlf_pode('gerir_festas') p`))[0].p, true);
-  await db.exec(`delete from public.mlf_permissoes where nivel = 'dependente' and permissao = 'ver_festas'`);
-  await db.exec(sql); // repetir não desfaz o que a administração desmarcou
-  const { rows } = await db.query(`select nivel from public.mlf_permissoes where (nivel, permissao) in (('inquilino', 'reservar'), ('dependente', 'ver_festas'))`);
-  assert.equal(rows.length, 0);
+  await antigo.exec(readFileSync(new URL(nome, pasta), 'utf8'));
+  const { rows } = await antigo.query(`select count(*)::int n from public.mlf_permissoes where permissao like '%festas'`);
+  assert.equal(rows[0].n, 5);
+  assert.equal((await antigo.query(`select 1 from public.mlf_permissoes where nivel = 'inquilino' and permissao = 'reservar'`)).rows.length, 0);
+});
+
+test('livro de ocorrências: sigilo, anexos, resposta e permanência', async () => {
+  const registrar = (quem, texto, anexos = []) => como(quem,
+    `select public.mlf_registrar_ocorrencia($1, $2::jsonb) n`, [texto, JSON.stringify(anexos)]).then((r) => r[0].n);
+  const guardar = (quem, nome) => como(quem, `insert into storage.objects (bucket_id, name) values ('mlf-ocorrencias', $1)`, [nome]);
+  const provas = (quem) => como(quem, `select name from storage.objects where bucket_id = 'mlf-ocorrencias'`);
+  const [foto, solta] = ['foto.jpg', 'solta.jpg'].map((n) => `${id.ana}/${n}`);
+  await guardar('ana', foto);
+  await guardar('ana', solta);
+  await assert.rejects(guardar('bia', `${id.ana}/x.jpg`), /row-level security/);
+  for (const quem of ['leo', null]) {
+    await assert.rejects(guardar(quem, `${id.leo}/x.jpg`), /row-level security/);
+    await assert.rejects(registrar(quem, 'Barulho depois das 22h'), /não permite registrar/);
+  }
+  await assert.rejects(registrar('ana', 'curto'), /pelo menos 10/);
+  await assert.rejects(registrar('bia', 'Barulho depois das 22h', [{ caminho: foto, nome: 'x' }]), /Arquivo inválido/);
+  await assert.rejects(registrar('ana', 'Barulho depois das 22h', Array(6).fill({ caminho: foto })), /até 5 arquivos/);
+  await registrar('ana', 'Barulho depois das 22h', [{ caminho: foto, nome: 'foto.jpg' }]);
+
+  // só a autora e a administração veem
+  for (const [quem, n, p] of [['ana', 1, 2], ['admin', 1, 2], ['bia', 0, 0], ['leo', 0, 0], [null, 0, 0]]) {
+    assert.equal((await como(quem, 'select * from public.mlf_ocorrencias')).length, n, quem);
+    assert.equal((await como(quem, 'select * from public.mlf_ocorrencia_anexos')).length, n, quem);
+    assert.equal((await provas(quem)).length, p, quem);
+  }
+  // prova registrada não pode ser apagada; a que sobrou, sim
+  await como('ana', `delete from storage.objects where bucket_id = 'mlf-ocorrencias'`);
+  assert.deepEqual((await provas('admin')).map((o) => o.name), [foto]);
+
+  const [{ id: oc }] = await como('ana', 'select id from public.mlf_ocorrencias');
+  const responder = (quem) => como(quem, `select public.mlf_responder_ocorrencia($1, 'resolvida', 'Morador avisado')`, [oc]);
+  await assert.rejects(responder('ana'), /não permite responder/);
+  await assert.rejects(como('ana', `update public.mlf_ocorrencias set status = 'resolvida'`), /permission denied/);
+  await responder('admin');
+  assert.equal((await como('ana', 'select resposta from public.mlf_ocorrencias'))[0].resposta, 'Morador avisado');
+  for (let i = 0; i < 9; i++) await registrar('ana', 'Ocorrência repetida');
+  await assert.rejects(registrar('ana', 'Ocorrência repetida'), /10 ocorrências/);
 });
 
 test('trocar o nível de uma pessoa', async () => {
@@ -329,4 +400,5 @@ test('excluir o cadastro apaga senha, sessão e reservas', async () => {
   await como('ana', 'select public.mlf_excluir_meu_cadastro()');
   for (const [t, c] of [['usuarios', 'id'], ['credenciais', 'usuario_id'], ['sessoes', 'usuario_id'], ['reservas', 'morador_id']])
     assert.equal((await db.query(`select 1 from public.mlf_${t} where ${c} = $1`, [id.ana])).rows.length, 0, t);
+  assert.equal((await db.query(`select 1 from public.mlf_ocorrencias where nome = 'Pessoa Teste' and usuario_id is null`)).rows.length, 10);
 });

@@ -49,8 +49,8 @@ input, select, textarea { font: inherit; font-size: 1rem; font-weight: 400; widt
 .aviso.erro { background: var(--vermelho-claro); color: var(--vermelho); }
 .aviso.ok, .aviso.info { background: var(--folha); color: var(--verde-escuro); }
 .selo { font-size: .8rem; font-weight: 600; padding: .15rem .6rem; border-radius: 99px; background: #e8ebe6; color: var(--apoio); white-space: nowrap; }
-.selo.pendente { background: var(--ambar-claro); color: var(--ambar); }
-.selo.aprovado, .selo.aprovada { background: var(--folha); color: var(--verde-escuro); }
+.selo.pendente, .selo.aberta { background: var(--ambar-claro); color: var(--ambar); }
+.selo.aprovado, .selo.aprovada, .selo.resolvida { background: var(--folha); color: var(--verde-escuro); }
 .selo.bloqueado, .selo.recusada { background: var(--vermelho-claro); color: var(--vermelho); }
 
 /* Entrada */
@@ -77,8 +77,8 @@ main > * { min-width: 0; }
   background: var(--vermelho); color: #fff; font-size: .72rem; line-height: 1.25rem; font-weight: 600; text-align: center; }
 .cartao.pedidos { background: var(--ambar-claro); border-color: #e9c987; }
 
-/* No celular, o perfil fica na tela inicial para o menu caber. */
-.lateral a[data-rota='/perfil'] { display: none; }
+/* No celular, perfil e ocorrências ficam na tela inicial para o menu caber. */
+.lateral a:is([data-rota='/perfil'], [data-rota='/ocorrencias']) { display: none; }
 .faixa .atalho-perfil { color: #fff; display: inline-flex; align-items: center; min-height: 44px; position: relative; z-index: 1; }
 
 .titulo { display: grid; gap: .3rem; }
@@ -104,10 +104,14 @@ details[open] > summary { margin-bottom: 1rem; }
 .lista button.documento:hover { background: var(--folha); }
 .documento svg { color: var(--verde); }
 
+.anexo { display: inline-flex; align-items: center; gap: .5rem; max-width: 100%; }
+.anexo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .botao { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: .55rem 1.1rem; border-radius: 8px;
   background: var(--verde-escuro); color: #fff; text-decoration: none; }
 .botao:hover { background: #21470f; }
 .festa .valor { font-size: 1.5rem; font-weight: 800; }
+.codigo.grande { font-size: 1.6rem; letter-spacing: .08em; }
+.passos { margin: 0; padding-left: 1.4rem; display: grid; gap: .5rem; }
 .edicao { flex: 1 1 100%; padding-block: .5rem 1rem; }
 
 fieldset.cartao { margin: 0; gap: .6rem; }
@@ -156,7 +160,7 @@ dd { font-weight: 600; overflow-wrap: anywhere; }
   .lateral nav { flex-direction: column; gap: .25rem; }
   .lateral a { flex: none; min-height: 46px; display: flex; place-content: normal; align-items: center; gap: .75rem; padding-inline: .85rem; border-radius: 8px; color: #fff; font-size: .95rem; }
   .contador { position: static; margin-left: auto; }
-  .lateral a[data-rota='/perfil'] { display: flex; }
+  .lateral a:is([data-rota='/perfil'], [data-rota='/ocorrencias']) { display: flex; }
   .faixa .atalho-perfil { display: none; }
   .lateral a:hover { background: #ffffff1f; }
   .lateral a.active { background: #fff; color: var(--verde-escuro); box-shadow: none; }

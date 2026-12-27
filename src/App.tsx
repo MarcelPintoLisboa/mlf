@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
-import { CalendarDays, Cctv, FileText, House, PartyPopper, ShieldCheck, UserRound } from 'lucide-react';
+import { BookOpenText, CalendarDays, Cctv, FileText, House, PartyPopper, ShieldCheck, UserRound } from 'lucide-react';
 import { configurado } from './supabase';
 import { useSessao } from './sessao';
 import { Aviso } from './ui';
@@ -8,6 +8,7 @@ import { Situacao } from './paginas/Cadastro';
 import Inicio from './paginas/Inicio';
 import Documentos from './paginas/Documentos';
 import Salao from './paginas/Salao';
+import Ocorrencias from './paginas/Ocorrencias';
 import Festas from './paginas/Festas';
 import CameraFrente from './paginas/CameraFrente';
 import Perfil from './paginas/Perfil';
@@ -31,16 +32,17 @@ export default function App() {
   if (usuario.trocar_senha) return <TrocaObrigatoria />;
   if (usuario.status !== 'aprovado') return <Situacao usuario={usuario} />;
 
-  const admin = pode('gerir_usuarios') || pode('gerir_reservas') || pode('gerir_cameras');
+  const admin = pode('gerir_usuarios') || pode('gerir_reservas') || pode('gerir_cameras') || pode('gerir_ocorrencias');
   const documentos = pode('ver_documentos') || pode('publicar_documentos');
   const festas = pode('ver_festas') || pode('gerir_festas');
-  const pendencias = pedidos.acessos + pedidos.reservas;
+  const pendencias = pedidos.acessos + pedidos.reservas + pedidos.ocorrencias;
   const itens = [
     { para: '/', nome: 'Início', Icone: House },
     ...(documentos ? [{ para: '/documentos', nome: 'Documentos', Icone: FileText }] : []),
     ...(pode('reservar') ? [{ para: '/salao', nome: 'Salão', Icone: CalendarDays }] : []),
     ...(festas ? [{ para: '/festas', nome: 'Festas', Icone: PartyPopper }] : []),
     ...(pode('ver_camera') ? [{ para: '/camera', nome: 'Câmera', Icone: Cctv }] : []),
+    ...(pode('registrar_ocorrencia') ? [{ para: '/ocorrencias', nome: 'Ocorrências', Icone: BookOpenText }] : []),
     ...(admin ? [{ para: '/administracao', nome: 'Gestão', Icone: ShieldCheck }] : []),
     { para: '/perfil', nome: 'Perfil', Icone: UserRound },
   ];
@@ -61,6 +63,7 @@ export default function App() {
           <Route path="/" element={<Inicio />} />
           {documentos && <Route path="/documentos" element={<Documentos />} />}
           {pode('reservar') && <Route path="/salao" element={<Salao />} />}
+          {pode('registrar_ocorrencia') && <Route path="/ocorrencias" element={<Ocorrencias />} />}
           {festas && <Route path="/festas" element={<Festas />} />}
           {pode('ver_camera') && <Route path="/camera" element={<CameraFrente />} />}
           <Route path="/perfil" element={<Perfil />} />

@@ -33,7 +33,7 @@ export default function Perfil() {
     </details>
     {u.papel !== 'geral' && <section className="grupo">
       <h2>Excluir cadastro</h2>
-      <p>Apaga seu login, seus dados e suas reservas deste sistema.</p>
+      <p>Apaga seu login, seus dados e suas reservas deste sistema. As ocorrências que você registrou continuam no livro do condomínio.</p>
       <Aviso>{erro}</Aviso>
       <button className="secundario perigo" disabled={ocupado} onClick={excluir}>Excluir meu cadastro</button>
     </section>}

@@ -5,10 +5,9 @@ import { Aviso, Estado, Titulo, useDados } from '../ui';
 const carregar = async () =>
   await ok(supabase.from('mlf_cameras').select('*').eq('ativa', true).order('criado_em')) as Camera[];
 
-function Video({ camera }: { camera: Camera }) {
+function Video({ camera, recarregar }: { camera: Camera; recarregar: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [estado, setEstado] = useState<'conectando' | 'ao vivo' | 'erro'>('conectando');
-  const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
     const elemento = video.current!;
@@ -37,7 +36,7 @@ function Video({ camera }: { camera: Camera }) {
       } else falhou();
     }, falhou);
     return () => { ativo = false; elemento.removeEventListener('error', falhou); encerrar(); };
-  }, [camera, tentativa]);
+  }, [camera]);
 
   return <>
     <div className="video">
@@ -47,7 +46,7 @@ function Video({ camera }: { camera: Camera }) {
     </div>
     {estado === 'erro' && <>
       <Aviso>A câmera não respondeu. Ela pode estar desligada ou sem internet.</Aviso>
-      <button onClick={() => setTentativa((t) => t + 1)}>Tentar de novo</button>
+      <button onClick={recarregar}>Tentar de novo</button>
     </>}
   </>;
 }
@@ -61,7 +60,7 @@ export default function CameraFrente() {
       : dados.map((c) => (
         <section key={c.id} className="grupo">
           <h2>{c.nome}</h2>
-          {c.tipo === 'hls' ? <Video camera={c} />
+          {c.tipo === 'hls' ? <Video camera={c} recarregar={recarregar} />
             : <div className="video"><iframe src={c.url} title={c.nome} allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" /></div>}
         </section>
       ))}

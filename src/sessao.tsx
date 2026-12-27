@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { guardarSessao, mensagem, ok, supabase, temSessao, type Permissao, type Usuario } from './supabase';
 import { hojeIso } from './ui';
 
-interface Pedidos { acessos: number; reservas: number }
-const nenhum: Pedidos = { acessos: 0, reservas: 0 };
+interface Pedidos { acessos: number; reservas: number; ocorrencias: number }
+const nenhum: Pedidos = { acessos: 0, reservas: 0, ocorrencias: 0 };
 
 interface Sessao {
   usuario: Usuario | null;
@@ -44,18 +44,19 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
 
   const [pedidos, setPedidos] = useState(nenhum);
   const pode = useCallback((p: Permissao) => permissoes.includes(p), [permissoes]);
-  const veAcessos = pode('gerir_usuarios'), veReservas = pode('gerir_reservas');
-  const admin = Boolean(usuario) && (veAcessos || veReservas);
+  const veAcessos = pode('gerir_usuarios'), veReservas = pode('gerir_reservas'), veOcorrencias = pode('gerir_ocorrencias');
+  const admin = Boolean(usuario) && (veAcessos || veReservas || veOcorrencias);
   const contarPedidos = useCallback(async () => {
     try {
-      const [acessos, reservas] = await Promise.all([
+      const [acessos, reservas, ocorrencias] = await Promise.all([
         veAcessos ? ok(supabase.from('mlf_usuarios').select('id').eq('status', 'pendente')) : [],
         veReservas ? ok(supabase.from('mlf_reservas').select('id').eq('status', 'pendente').gte('data', hojeIso())) : [],
+        veOcorrencias ? ok(supabase.from('mlf_ocorrencias').select('id').eq('status', 'aberta')) : [],
       ]);
-      setPedidos({ acessos: acessos.length, reservas: reservas.length });
+      setPedidos({ acessos: acessos.length, reservas: reservas.length, ocorrencias: ocorrencias.length });
     }
     catch { /* tenta de novo na próxima vez */ }
-  }, [veAcessos, veReservas]);
+  }, [veAcessos, veReservas, veOcorrencias]);
   useEffect(() => {
     if (!admin) return setPedidos(nenhum);
     contarPedidos();

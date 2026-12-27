@@ -8,7 +8,7 @@ import { useCallback } from 'react';
 export default function Inicio() {
   const sessao = useSessao();
   const usuario = sessao.usuario!;
-  const { acessos, reservas } = sessao.pedidos;
+  const { acessos, reservas, ocorrencias } = sessao.pedidos;
   const id = usuario.id;
   const { dados, erro, recarregar } = useDados(useCallback(async () => {
     const [minhas, atas] = await Promise.all([
@@ -25,11 +25,12 @@ export default function Inicio() {
       <h1>Olá, {usuario.nome.split(' ')[0]}</h1>
       <Link to="/perfil" className="atalho-perfil">Meu perfil</Link>
     </section>
-    {(acessos > 0 || reservas > 0) && (
+    {acessos + reservas + ocorrencias > 0 && (
       <section className="cartao pedidos">
         <h2>Esperando a sua aprovação</h2>
         {acessos > 0 && <Link to="/administracao">{acessos === 1 ? '1 pedido de acesso' : `${acessos} pedidos de acesso`} <ArrowRight aria-hidden /></Link>}
         {reservas > 0 && <Link to="/administracao?aba=Reservas">{reservas === 1 ? '1 reserva do salão' : `${reservas} reservas do salão`} <ArrowRight aria-hidden /></Link>}
+        {ocorrencias > 0 && <Link to="/administracao?aba=Ocorrências">{ocorrencias === 1 ? '1 ocorrência aberta' : `${ocorrencias} ocorrências abertas`} <ArrowRight aria-hidden /></Link>}
       </section>
     )}
     {!dados ? <Estado erro={erro} recarregar={recarregar} /> : (
@@ -47,6 +48,11 @@ export default function Inicio() {
             ? <ul className="lista">{dados.atas.map((a) => <li key={a.id}><span>{a.titulo}</span><small>{formatarData(a.data_documento)}</small></li>)}</ul>
             : <p>Nenhuma ata publicada ainda.</p>}
           <Link to="/documentos">Ver documentos <ArrowRight aria-hidden /></Link>
+        </section>}
+        {sessao.pode('registrar_ocorrencia') && <section className="cartao">
+          <h2>Livro de ocorrências</h2>
+          <p>Registre um problema no condomínio, com fotos, áudios ou vídeos.</p>
+          <Link to="/ocorrencias">Registrar ou acompanhar <ArrowRight aria-hidden /></Link>
         </section>}
         {sessao.pode('ver_camera') && <section className="cartao">
           <h2>Câmera da frente</h2>

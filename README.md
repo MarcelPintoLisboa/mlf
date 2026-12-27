@@ -5,6 +5,7 @@ Portal dos moradores do Condomínio Morada Larga do Feitosa: site, aplicativo An
 - **Acesso:** usuários e senhas próprios do condomínio. O morador se cadastra e a administração aprova, bloqueia ou gera nova senha.
 - **Documentos:** regimento, atas e outros PDFs, visíveis só para moradores aprovados.
 - **Salão de festas:** calendário, uma reserva por dia, limite por apartamento e aprovação.
+- **Livro de ocorrências:** o morador registra com fotos, áudios ou vídeos; a administração responde e acompanha a situação.
 - **Festas:** a administração cadastra as festas do condomínio com valor e link de pagamento.
 - **Câmera da frente:** vídeo ao vivo dentro do aplicativo.
 - **Gestão:** moradores, reservas, regras do salão e câmeras.
@@ -13,7 +14,7 @@ Feito com React, Vite, Capacitor 9 e Supabase. Requer Node 24 ou mais novo.
 
 ## Primeira configuração
 
-1. **Banco.** No SQL Editor do Supabase, execute uma vez cada arquivo de `supabase/migrations/`, na ordem do nome. Eles só criam itens com o prefixo `mlf_` (e o bucket `mlf-documentos`).
+1. **Banco.** No SQL Editor do Supabase, execute uma vez cada arquivo de `supabase/migrations/`, na ordem do nome. Eles só criam itens com o prefixo `mlf_` (e os buckets `mlf-documentos` e `mlf-ocorrencias`).
 2. **Chave.** Em Project Settings > API Keys, copie a chave pública (anon ou publishable). Copie `.env.example` para `.env.local` e preencha.
 3. **Administrador geral.** Execute no SQL Editor. O resultado é uma senha provisória, trocada no primeiro acesso:
 
@@ -21,7 +22,7 @@ Feito com React, Vite, Capacitor 9 e Supabase. Requer Node 24 ou mais novo.
    select public.mlf_int_definir_geral('seu-email@exemplo.com') as senha_provisoria;
    ```
 
-4. **Câmera.** Siga [docs/camera.md](docs/camera.md).
+4. **Câmera.** Em Gestão > Câmeras, gere um código e abra o conector em um computador do condomínio. Detalhes em [docs/camera.md](docs/camera.md).
 
 ## Controle de acesso
 

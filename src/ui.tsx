@@ -53,6 +53,7 @@ export function Estado({ erro, recarregar }: { erro: string; recarregar: () => v
 const nomesStatus: Record<string, string> = {
   pendente: 'Em análise', aprovado: 'Aprovado', aprovada: 'Aprovada',
   bloqueado: 'Bloqueado', recusada: 'Recusada', cancelada: 'Cancelada',
+  aberta: 'Aberta', em_andamento: 'Em andamento', resolvida: 'Resolvida',
 };
 export const Selo = ({ status }: { status: string }) =>
   <span className={`selo ${status}`}>{nomesStatus[status]}</span>;
