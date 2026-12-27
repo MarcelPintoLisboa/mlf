@@ -19,6 +19,7 @@ Para o GitHub Pages, escolha também Settings > Pages > Source > **GitHub Action
 
 - **Pelo botão:** Actions > Gerar versões > Run workflow. Os arquivos aparecem no fim da página da execução, em Artifacts.
 - **Por tag:** `git tag v1.0.0 && git push origin v1.0.0`. Gera tudo e cria uma página em Releases com os arquivos.
+- **Versões de teste:** tags `v0.x.y` saem como pré-lançamento e não exigem a chave do Supabase. Sem ela, o aplicativo abre só o aviso de configuração.
 - **Push na main:** gera só a versão web.
 
 ## Assinar o Android

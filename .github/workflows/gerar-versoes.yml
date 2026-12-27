@@ -2,6 +2,7 @@ name: Gerar versões (web, Android e iOS)
 
 # push na main ou pull request: testa e gera a versão web
 # tag v1.2.3: gera web, APK e IPA e publica em Releases
+#   (versões 0.x são de teste: saem como pré-lançamento e não exigem a chave do Supabase)
 # botão "Run workflow": gera web e os aplicativos marcados
 on:
   push:
@@ -62,10 +63,11 @@ jobs:
       - name: Conferir configuração do Supabase
         env:
           CHAVE: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VERSAO: ${{ steps.versao.outputs.nome }}
         run: |
           if [ -z "$CHAVE" ]; then
             texto="Crie a variável VITE_SUPABASE_ANON_KEY em Settings > Secrets and variables > Actions > Variables."
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [[ "$VERSAO" != 0.* ]] && { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$GITHUB_REF_TYPE" = tag ]; }; then
               echo "::error::$texto"; exit 1
             fi
             echo "::warning::$texto"
@@ -275,5 +277,7 @@ jobs:
           VERSAO: ${{ needs.web.outputs.versao }}
         run: |
           (cd arquivos/web && zip -qr "../comunidade-mlf-$VERSAO-web.zip" .)
-          gh release create "$GITHUB_REF_NAME" --title "Comunidade MLF $VERSAO" --generate-notes --verify-tag \
+          opcoes=()
+          if [[ "$VERSAO" == 0.* ]]; then opcoes+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${opcoes[@]}" --title "Comunidade MLF $VERSAO" --generate-notes --verify-tag \
             arquivos/*.zip arquivos/android/* arquivos/ios/*
