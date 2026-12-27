@@ -1,31 +1,43 @@
 import { createClient } from '@supabase/supabase-js';
-import { Capacitor } from '@capacitor/core';
 
 const chave = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 export const configurado = Boolean(chave);
 
-// Lido antes de criar o cliente, que limpa o endereço ao processar o link do e-mail.
-const parametros = new URLSearchParams(location.hash.slice(1));
-export const abriuRecuperacao = parametros.get('type') === 'recovery';
-export const linkInvalido = parametros.has('error_code');
+// O condomínio tem usuários e sessões próprios (tabelas mlf_), separados do login do
+// Supabase. O código da sessão vai em um cabeçalho, conferido pelo banco a cada pedido.
+const CHAVE_SESSAO = 'mlf_sessao';
+let sessao = localStorage.getItem(CHAVE_SESSAO);
+export const temSessao = () => sessao !== null;
+export function guardarSessao(token: string | null) {
+  sessao = token;
+  if (token) localStorage.setItem(CHAVE_SESSAO, token);
+  else localStorage.removeItem(CHAVE_SESSAO);
+}
 
 export const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL || 'https://eoowbybfrbmjxcjfniuu.supabase.co',
   chave || 'nao-configurada',
+  {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: {
+      fetch: (url, opcoes) => {
+        const headers = new Headers(opcoes?.headers);
+        if (sessao) headers.set('x-mlf-sessao', sessao);
+        return fetch(url, { ...opcoes, headers });
+      },
+    },
+  },
 );
 
-// Links de e-mail sempre abrem no site, mesmo quando pedidos pelo aplicativo.
-export const enderecoPublico: string | undefined =
-  import.meta.env.VITE_PUBLIC_URL ||
-  (Capacitor.isNativePlatform() ? undefined : location.origin + location.pathname);
-
-export interface Morador {
+export interface Usuario {
   id: string; nome: string; telefone: string; apartamento: string; email: string;
   vinculo: 'proprietario' | 'inquilino' | 'dependente';
-  papel: 'morador' | 'admin';
+  papel: 'morador' | 'admin' | 'geral';
   status: 'pendente' | 'aprovado' | 'bloqueado';
+  trocar_senha: boolean;
   criado_em: string;
 }
+export const ehAdmin = (u: Usuario) => u.papel !== 'morador';
 export interface Documento {
   id: string; tipo: 'regimento' | 'ata' | 'outro'; titulo: string; data_documento: string; caminho: string;
 }
@@ -43,21 +55,8 @@ export interface Camera {
   usuario: string | null; senha: string | null; ativa: boolean;
 }
 
-const errosDeAcesso: Record<string, string> = {
-  invalid_credentials: 'E-mail ou senha incorretos.',
-  email_not_confirmed: 'Confirme seu e-mail pelo link que enviamos antes de entrar.',
-  user_already_exists: 'Este e-mail já tem um login. Entre com a senha atual.',
-  email_exists: 'Este e-mail já tem um login. Entre com a senha atual.',
-  weak_password: 'Senha fraca. Use pelo menos 8 caracteres, com letras e números.',
-  same_password: 'A nova senha precisa ser diferente da atual.',
-  over_email_send_rate_limit: 'Muitos e-mails enviados. Aguarde alguns minutos.',
-  over_request_rate_limit: 'Muitas tentativas. Aguarde alguns minutos.',
-  signup_disabled: 'Novos cadastros estão desativados. Fale com a administração.',
-};
-
 export function mensagem(e: unknown): string {
   const erro = e as { code?: string; message?: string };
-  if (erro.code && errosDeAcesso[erro.code]) return errosDeAcesso[erro.code];
   if (erro.code === 'P0001' && erro.message) return erro.message; // regra do nosso banco
   if (/fetch|network/i.test(erro.message ?? '')) return 'Sem conexão. Verifique sua internet e tente de novo.';
   return 'Não foi possível concluir. Tente de novo em instantes.';

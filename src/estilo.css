@@ -139,3 +139,5 @@ dd { font-weight: 600; overflow-wrap: anywhere; }
   .lateral a.active { background: #fff; color: var(--verde-escuro); box-shadow: none; }
   main { padding: 2.5rem 2rem; }
 }
+
+.codigo { font-family: ui-monospace, Consolas, monospace; font-size: 1.05em; user-select: all; }

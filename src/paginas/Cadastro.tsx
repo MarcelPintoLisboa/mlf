@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { ok, supabase, type Morador } from '../supabase';
+import { ok, supabase, type Usuario } from '../supabase';
 import { useSessao } from '../sessao';
 import { Aviso, Campo, campos, useAcao, vinculos } from '../ui';
 import { Moldura } from './Acesso';
 
-export function CamposCadastro({ valor }: { valor?: Morador }) {
+export function CamposCadastro({ valor }: { valor?: Usuario }) {
   return <>
     <Campo rotulo="Nome completo"><input name="nome" autoComplete="name" minLength={3} maxLength={120} defaultValue={valor?.nome} required /></Campo>
     <Campo rotulo="Celular com DDD"><input name="telefone" type="tel" autoComplete="tel" minLength={8} maxLength={20} defaultValue={valor?.telefone} required /></Campo>
@@ -19,43 +19,38 @@ export function CamposCadastro({ valor }: { valor?: Morador }) {
   </>;
 }
 
-const Sair = () => (
-  <button className="texto" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Sair</button>
-);
-
-/** Para quem já tem login, mas ainda não se cadastrou no condomínio, ou precisa corrigir os dados. */
-export function Cadastro({ valor, aoSalvar }: { valor?: Morador; aoSalvar?: () => void }) {
+function Corrigir({ valor, aoSalvar }: { valor: Usuario; aoSalvar: () => void }) {
   const { recarregar } = useSessao();
   const { ocupado, erro, executar } = useAcao();
   return (
     <Moldura>
-      <h1>{valor ? 'Corrigir cadastro' : 'Complete seu cadastro'}</h1>
+      <h1>Corrigir cadastro</h1>
       <p>A administração confere os dados e libera o seu acesso.</p>
       <form onSubmit={async (e) => {
         const c = campos(e);
-        const certo = await executar(() => ok(supabase.rpc('mlf_cadastrar', {
+        const certo = await executar(() => ok(supabase.rpc('mlf_corrigir_cadastro', {
           p_nome: c.nome, p_telefone: c.telefone, p_apartamento: c.apartamento, p_vinculo: c.vinculo,
         })));
-        if (certo) { await recarregar(); aoSalvar?.(); }
+        if (certo) { await recarregar(); aoSalvar(); }
       }}>
         <CamposCadastro valor={valor} />
         <Aviso>{erro}</Aviso>
-        <button disabled={ocupado}>Enviar cadastro</button>
+        <button disabled={ocupado}>Salvar dados</button>
       </form>
-      <Sair />
+      <button className="texto" onClick={aoSalvar}>Voltar</button>
     </Moldura>
   );
 }
 
-export function Situacao({ morador }: { morador: Morador }) {
-  const { recarregar, erro } = useSessao();
+export function Situacao({ usuario }: { usuario: Usuario }) {
+  const { recarregar, sair, erro } = useSessao();
   const [corrigindo, setCorrigindo] = useState(false);
-  if (corrigindo) return <Cadastro valor={morador} aoSalvar={() => setCorrigindo(false)} />;
+  if (corrigindo) return <Corrigir valor={usuario} aoSalvar={() => setCorrigindo(false)} />;
   return (
     <Moldura>
-      {morador.status === 'pendente' ? <>
+      {usuario.status === 'pendente' ? <>
         <h1>Cadastro em análise</h1>
-        <p>{morador.nome}, apartamento {morador.apartamento}. Assim que a administração aprovar, seu acesso é liberado aqui.</p>
+        <p>{usuario.nome}, apartamento {usuario.apartamento}. Assim que a administração aprovar, seu acesso é liberado aqui.</p>
         <Aviso>{erro}</Aviso>
         <button onClick={recarregar}>Verificar de novo</button>
         <button className="secundario" onClick={() => setCorrigindo(true)}>Corrigir meus dados</button>
@@ -63,7 +58,7 @@ export function Situacao({ morador }: { morador: Morador }) {
         <h1>Acesso bloqueado</h1>
         <p>Fale com a administração do condomínio para regularizar o seu acesso.</p>
       </>}
-      <Sair />
+      <button className="texto" onClick={sair}>Sair</button>
     </Moldura>
   );
 }

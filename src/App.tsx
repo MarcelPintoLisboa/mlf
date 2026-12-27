@@ -1,11 +1,10 @@
-import { useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { CalendarDays, Cctv, FileText, House, ShieldCheck, UserRound } from 'lucide-react';
-import { abriuRecuperacao, configurado, supabase } from './supabase';
+import { configurado, ehAdmin } from './supabase';
 import { useSessao } from './sessao';
 import { Aviso } from './ui';
-import { Acesso, Moldura, NovaSenha } from './paginas/Acesso';
-import { Cadastro, Situacao } from './paginas/Cadastro';
+import { Acesso, Moldura, TrocaObrigatoria } from './paginas/Acesso';
+import { Situacao } from './paginas/Cadastro';
 import Inicio from './paginas/Inicio';
 import Documentos from './paginas/Documentos';
 import Salao from './paginas/Salao';
@@ -14,26 +13,24 @@ import Perfil from './paginas/Perfil';
 import Administracao from './paginas/Administracao';
 
 export default function App() {
-  const { usuario, morador, carregando, erro, recarregar } = useSessao();
-  const [recuperando, setRecuperando] = useState(abriuRecuperacao);
+  const { usuario, carregando, erro, recarregar, sair } = useSessao();
 
   if (!configurado)
     return <Moldura><h1>Falta configurar</h1><p>Defina VITE_SUPABASE_ANON_KEY antes de gerar o aplicativo. O passo a passo está no README.</p></Moldura>;
   if (carregando) return <Moldura><p role="status">Carregando…</p></Moldura>;
-  if (!usuario) return <Acesso />;
-  if (recuperando) return <NovaSenha aoConcluir={() => setRecuperando(false)} />;
-  if (erro && !morador)
+  if (erro && !usuario)
     return (
       <Moldura>
         <h1>Não conseguimos abrir seu cadastro</h1><Aviso>{erro}</Aviso>
         <button onClick={recarregar}>Tentar de novo</button>
-        <button className="texto" onClick={() => supabase.auth.signOut({ scope: 'local' })}>Sair</button>
+        <button className="texto" onClick={sair}>Sair</button>
       </Moldura>
     );
-  if (!morador) return <Cadastro />;
-  if (morador.status !== 'aprovado') return <Situacao morador={morador} />;
+  if (!usuario) return <Acesso />;
+  if (usuario.trocar_senha) return <TrocaObrigatoria />;
+  if (usuario.status !== 'aprovado') return <Situacao usuario={usuario} />;
 
-  const admin = morador.papel === 'admin';
+  const admin = ehAdmin(usuario);
   const itens = [
     { para: '/', nome: 'Início', Icone: House },
     { para: '/documentos', nome: 'Documentos', Icone: FileText },

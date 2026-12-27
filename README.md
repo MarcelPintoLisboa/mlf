@@ -2,7 +2,7 @@
 
 Portal dos moradores do Condomínio Morada Larga do Feitosa: site, aplicativo Android (APK) e iPhone (IPA), a partir do mesmo código.
 
-- **Acesso:** o morador se cadastra e a administração aprova, bloqueia ou promove.
+- **Acesso:** usuários e senhas próprios do condomínio. O morador se cadastra e a administração aprova, bloqueia ou gera nova senha.
 - **Documentos:** regimento, atas e outros PDFs, visíveis só para moradores aprovados.
 - **Salão de festas:** calendário, uma reserva por dia, limite por apartamento e aprovação.
 - **Câmera da frente:** vídeo ao vivo dentro do aplicativo.
@@ -12,17 +12,34 @@ Feito com React, Vite, Capacitor 9 e Supabase. Requer Node 24 ou mais novo.
 
 ## Primeira configuração
 
-1. **Banco.** No Supabase, abra o SQL Editor, cole o conteúdo de `supabase/migrations/20261227000000_mlf_inicial.sql` e execute uma vez. Ele só cria itens com o prefixo `mlf_` (e o bucket `mlf-documentos`).
+1. **Banco.** No SQL Editor do Supabase, execute uma vez cada arquivo de `supabase/migrations/`, na ordem do nome. Eles só criam itens com o prefixo `mlf_` (e o bucket `mlf-documentos`).
 2. **Chave.** Em Project Settings > API Keys, copie a chave pública (anon ou publishable). Copie `.env.example` para `.env.local` e preencha.
-3. **E-mails.** Em Authentication > URL Configuration, inclua o endereço do site em Redirect URLs. Para testar localmente, inclua também `http://localhost:5173/`.
-4. **Primeiro administrador.** Cadastre-se pelo aplicativo, entre uma vez e execute no SQL Editor:
+3. **Administrador geral.** Cadastre-se pelo site e execute no SQL Editor:
 
    ```sql
-   update public.mlf_moradores set status = 'aprovado', papel = 'admin'
+   update public.mlf_usuarios set status = 'aprovado', papel = 'geral'
    where email = 'seu-email@exemplo.com';
    ```
 
-5. **Câmera.** Siga [docs/camera.md](docs/camera.md).
+4. **Câmera.** Siga [docs/camera.md](docs/camera.md).
+
+## Controle de acesso
+
+O sistema não usa o login do Supabase (`auth.users`), que pertence aos outros sistemas do mesmo projeto.
+
+- `mlf_usuarios`: cadastro, papel (`morador`, `admin`, `geral`) e situação.
+- `mlf_credenciais`: senhas em bcrypt. Cinco erros seguidos bloqueiam a entrada por 15 minutos.
+- `mlf_sessoes`: aparelhos conectados, por 30 dias. Guarda só o hash do código.
+
+As duas últimas não podem ser lidas pela API. Só o administrador geral nomeia, bloqueia ou redefine a senha de outros administradores. Se ele esquecer a própria senha, execute no SQL Editor e troque-a ao entrar:
+
+```sql
+update public.mlf_credenciais c
+set senha_hash = extensions.crypt('senha-provisoria', extensions.gen_salt('bf', 10)),
+    tentativas = 0, bloqueado_ate = null
+from public.mlf_usuarios u
+where u.id = c.usuario_id and u.papel = 'geral';
+```
 
 ## Desenvolvimento
 

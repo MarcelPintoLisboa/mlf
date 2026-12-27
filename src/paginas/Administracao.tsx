@@ -1,23 +1,32 @@
 import { useState } from 'react';
-import { ok, supabase, type Camera, type Configuracao, type Morador, type Reserva } from '../supabase';
+import { ok, supabase, type Camera, type Configuracao, type Usuario, type Reserva } from '../supabase';
 import { useSessao } from '../sessao';
 import { Aviso, Campo, Estado, Selo, Titulo, campos, formatarData, hojeIso, useAcao, useDados, vinculos } from '../ui';
 
 const carregarMoradores = async () =>
-  await ok(supabase.from('mlf_moradores').select('*').order('nome')) as Morador[];
+  await ok(supabase.from('mlf_usuarios').select('*').order('nome')) as Usuario[];
 
 function Moradores() {
-  const eu = useSessao().morador!.id;
+  const eu = useSessao().usuario!;
+  const [provisoria, setProvisoria] = useState<{ nome: string; senha: string }>();
   const { dados, erro, recarregar } = useDados(carregarMoradores);
   const [busca, setBusca] = useState('');
   const { ocupado, erro: falha, executar } = useAcao();
   if (!dados) return <Estado erro={erro} recarregar={recarregar} />;
 
-  const salvar = async (m: Morador, mudanca: Partial<Morador>) => {
+  const salvar = async (m: Usuario, mudanca: Partial<Usuario>) => {
     const n = { ...m, ...mudanca };
-    if (await executar(() => ok(supabase.rpc('mlf_atualizar_morador', {
+    if (await executar(() => ok(supabase.rpc('mlf_atualizar_usuario', {
       p_id: m.id, p_status: n.status, p_papel: n.papel, p_apartamento: n.apartamento,
     })))) recarregar();
+  };
+  const novaSenha = async (m: Usuario) => {
+    if (!confirm(`Gerar uma senha provisória para ${m.nome}? A senha atual deixa de funcionar.`)) return;
+    setProvisoria(undefined);
+    await executar(async () => {
+      const senha = await ok(supabase.rpc('mlf_redefinir_senha', { p_id: m.id })) as string;
+      setProvisoria({ nome: m.nome, senha });
+    });
   };
   const termo = busca.trim().toLowerCase();
   const lista = dados
@@ -27,20 +36,22 @@ function Moradores() {
   return <>
     <Campo rotulo="Buscar por nome, apartamento ou e-mail"><input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} /></Campo>
     <Aviso>{falha}</Aviso>
+    {provisoria && <Aviso tipo="ok">Senha provisória de {provisoria.nome}: <strong className="codigo">{provisoria.senha}</strong>. Anote e passe só para essa pessoa, porque ela não será mostrada de novo.</Aviso>}
     {!lista.length && <p>Nenhum morador encontrado.</p>}
     <ul className="lista">{lista.map((m) => (
       <li key={m.id}>
-        <span>{m.nome}{m.papel === 'admin' && ' (administração)'}
+        <span>{m.nome}{m.papel === 'geral' ? ' (administração geral)' : m.papel === 'admin' && ' (administração)'}
           <small>Apto {m.apartamento}, {vinculos[m.vinculo].toLowerCase()}. {m.telefone}. {m.email}</small></span>
         <Selo status={m.status} />
-        {m.id !== eu && <div className="acoes">
+        {m.id !== eu.id && m.papel !== 'geral' && (m.papel === 'morador' || eu.papel === 'geral') && <div className="acoes">
           {m.status !== 'aprovado' && <button disabled={ocupado} onClick={() => salvar(m, { status: 'aprovado' })}>{m.status === 'pendente' ? 'Aprovar' : 'Desbloquear'}</button>}
           {m.status !== 'bloqueado' && <button className="texto perigo" disabled={ocupado} onClick={() => confirm(`Bloquear o acesso de ${m.nome}?`) && salvar(m, { status: 'bloqueado', papel: 'morador' })}>Bloquear</button>}
           <button className="texto" disabled={ocupado} onClick={() => {
             const apartamento = prompt(`Apartamento de ${m.nome}`, m.apartamento)?.trim();
             if (apartamento) salvar(m, { apartamento });
           }}>Trocar apartamento</button>
-          {m.status === 'aprovado' && <button className="texto" disabled={ocupado} onClick={() => {
+          <button className="texto" disabled={ocupado} onClick={() => novaSenha(m)}>Gerar nova senha</button>
+          {eu.papel === 'geral' && m.status === 'aprovado' && <button className="texto" disabled={ocupado} onClick={() => {
             const papel = m.papel === 'admin' ? 'morador' : 'admin';
             if (confirm(papel === 'admin' ? `Dar acesso de administração a ${m.nome}?` : `Remover o acesso de administração de ${m.nome}?`)) salvar(m, { papel });
           }}>{m.papel === 'admin' ? 'Remover administração' : 'Tornar administrador'}</button>}
@@ -51,7 +62,7 @@ function Moradores() {
 }
 
 const carregarReservas = async () =>
-  await ok(supabase.from('mlf_reservas').select('*, morador:mlf_moradores!morador_id(nome, telefone)')
+  await ok(supabase.from('mlf_reservas').select('*, morador:mlf_usuarios!morador_id(nome, telefone)')
     .gte('data', hojeIso()).in('status', ['pendente', 'aprovada']).order('data')) as
     (Reserva & { morador: { nome: string; telefone: string } })[];
 

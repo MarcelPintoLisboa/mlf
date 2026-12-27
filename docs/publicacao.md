@@ -7,11 +7,8 @@ No GitHub, em Settings > Secrets and variables > Actions > **Variables**:
 | Variável | Valor |
 | --- | --- |
 | `VITE_SUPABASE_ANON_KEY` | Chave pública do Supabase (obrigatória) |
-| `VITE_PUBLIC_URL` | Endereço do site, usado nos links de e-mail |
 | `VITE_SUPABASE_URL` | Só se mudar de projeto no Supabase |
 | `PUBLICAR_PAGES` | `true` para publicar o site no GitHub Pages |
-
-Sem `VITE_PUBLIC_URL`, os links de confirmação e de nova senha pedidos pelo aplicativo usam o Site URL do projeto no Supabase, que pode ser de outro sistema.
 
 Para o GitHub Pages, escolha também Settings > Pages > Source > **GitHub Actions**. Em repositório privado, isso exige plano pago. A versão web também pode ir para qualquer hospedagem: basta enviar o conteúdo do arquivo `web`.
 

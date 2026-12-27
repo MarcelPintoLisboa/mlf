@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { ok, supabase, type Configuracao, type Reserva } from '../supabase';
+import { ehAdmin, ok, supabase, type Configuracao, type Reserva } from '../supabase';
 import { useSessao } from '../sessao';
 import { Aviso, Campo, Estado, Selo, Titulo, campos, formatarData, hojeIso, somarDias, useAcao, useDados } from '../ui';
 
 const doisDigitos = (n: number) => String(n).padStart(2, '0');
 
 export default function Salao() {
-  const morador = useSessao().morador!;
+  const usuario = useSessao().usuario!;
   const hoje = hojeIso();
   const [mes, setMes] = useState(hoje.slice(0, 7));
   const [escolhida, setEscolhida] = useState('');
@@ -26,7 +26,7 @@ export default function Salao() {
   const { dados, erro, recarregar } = useDados(useCallback(async () => {
     const [ocupadas, minhas, config] = await Promise.all([
       ok(supabase.rpc('mlf_datas_ocupadas', { p_inicio: `${mes}-01`, p_fim: `${mes}-${doisDigitos(totalDias)}` })),
-      ok(supabase.from('mlf_reservas').select('*').eq('morador_id', morador.id).order('data', { ascending: false })),
+      ok(supabase.from('mlf_reservas').select('*').eq('morador_id', usuario.id).order('data', { ascending: false })),
       ok(supabase.from('mlf_configuracoes').select('*').single()),
     ]);
     return {
@@ -34,11 +34,11 @@ export default function Salao() {
       ocupadas: new Map((ocupadas as { data: string; status: string }[]).map((o) => [o.data, o.status])),
       minhas: minhas as Reserva[], config: config as Configuracao,
     };
-  }, [mes, totalDias, morador.id]));
+  }, [mes, totalDias, usuario.id]));
 
   if (!dados) return <><Titulo>Salão de festas</Titulo><Estado erro={erro} recarregar={recarregar} /></>;
   const { config, minhas } = dados;
-  const admin = morador.papel === 'admin';
+  const admin = ehAdmin(usuario);
   const primeira = admin ? hoje : somarDias(hoje, config.antecedencia_min_dias);
   const ultima = admin ? '9999-12-31' : somarDias(hoje, config.antecedencia_max_dias);
   const pronto = dados.mes === mes; // evita mostrar as datas do mês anterior durante a troca

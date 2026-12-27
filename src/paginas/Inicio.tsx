@@ -6,8 +6,8 @@ import { Estado, Selo, formatarData, hojeIso, useDados } from '../ui';
 import { useCallback } from 'react';
 
 export default function Inicio() {
-  const { morador } = useSessao();
-  const id = morador!.id;
+  const usuario = useSessao().usuario!;
+  const id = usuario.id;
   const { dados, erro, recarregar } = useDados(useCallback(async () => {
     const [reservas, atas] = await Promise.all([
       ok(supabase.from('mlf_reservas').select('*').eq('morador_id', id).gte('data', hojeIso())
@@ -19,8 +19,8 @@ export default function Inicio() {
 
   return <>
     <section className="faixa">
-      <p>Apartamento {morador!.apartamento}</p>
-      <h1>Olá, {morador!.nome.split(' ')[0]}</h1>
+      <p>Apartamento {usuario.apartamento}</p>
+      <h1>Olá, {usuario.nome.split(' ')[0]}</h1>
     </section>
     {!dados ? <Estado erro={erro} recarregar={recarregar} /> : (
       <div className="colunas">
